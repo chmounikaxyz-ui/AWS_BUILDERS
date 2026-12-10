@@ -46,6 +46,20 @@ const avatarPalettes = [
   { id: 'avatar-slate', label: 'Slate' },
 ]
 
+function renderFormattedText(text: string) {
+  const parts = text.split(/(\*\*[^*\n]+\*\*)/g)
+  return parts.map((part, idx) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={idx} style={{ color: '#0f2137', fontWeight: 700 }}>
+          {part.slice(2, -2)}
+        </strong>
+      )
+    }
+    return part
+  })
+}
+
 function MetricCard({ label, value, subtext, icon: Icon }: { label: string; value: string; subtext: string; icon: typeof Users }) {
   return (
     <article className="metric-card">
@@ -1905,7 +1919,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                       )}
                     </div>
                     <h3>{item.title}</h3>
-                    <p>{item.body}</p>
+                    <p>{renderFormattedText(item.body)}</p>
                     <span style={{ fontSize: '11px', color: '#64748b' }}>Posted by {item.authorName}</span>
                   </article>
                 )) : (
@@ -2601,8 +2615,8 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                 <input id="ann-title" name="title" placeholder="e.g. Demo Day submissions open!" required />
               </div>
               <div className="modal-field">
-                <label htmlFor="ann-body">Message</label>
-                <textarea id="ann-body" name="body" rows={4} placeholder="Write an encouraging update for the club..." required />
+                <label htmlFor="ann-body">Message (line breaks & **bold** preserved)</label>
+                <textarea id="ann-body" name="body" rows={6} placeholder="Write an update for the club..." required />
               </div>
             </div>
             <div className="modal-actions">

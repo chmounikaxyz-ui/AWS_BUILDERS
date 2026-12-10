@@ -7,7 +7,7 @@ import { getDb } from '@/lib/db'
 const createAnnouncementSchema = z.object({
   category: z.enum(['COMMUNITY', 'LEARNING', 'CELEBRATION', 'EVENT']),
   title: z.string().trim().min(3).max(120),
-  body: z.string().trim().min(8).max(600),
+  body: z.string().trim().min(8).max(2000),
 })
 
 export async function POST(request: Request) {
@@ -45,7 +45,7 @@ export async function POST(request: Request) {
         randomUUID(),
         u.id,
         parsed.data.title,
-        parsed.data.body.slice(0, 120),
+        parsed.data.body.replace(/\s+/g, ' ').replace(/\*\*([^*]+)\*\*/g, '$1').slice(0, 120),
         now,
       ),
     ),
