@@ -1534,17 +1534,23 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                     {data.leaderboard.length ? data.leaderboard.slice(0, 4).map((person) => (
                       <div className={`leader-row ${person.userId === data.user.id ? 'leader-you' : ''}`} key={person.userId}>
                         <span className="rank-number">{String(person.rank).padStart(2, '0')}</span>
-                        <MemberAvatar
-                          initials={person.initials}
-                          tone={person.color}
-                          size="avatar-sm"
-                          avatarId={person.avatarId}
-                          avatarUrl={person.avatarUrl}
-                        />
-                        <span className="leader-name">
-                          <strong>{person.name}{person.userId === data.user.id ? ' (You)' : ''}</strong>
-                          <small>{person.dept}</small>
-                        </span>
+                        <button
+                          type="button"
+                          className="leader-profile-btn"
+                          onClick={() => setExploreMemberId(person.userId)}
+                        >
+                          <MemberAvatar
+                            initials={person.initials}
+                            tone={person.color}
+                            size="avatar-sm"
+                            avatarId={person.avatarId}
+                            avatarUrl={person.avatarUrl}
+                          />
+                          <span className="leader-name">
+                            <strong>{person.name}{person.userId === data.user.id ? ' (You)' : ''}</strong>
+                            <small>{person.dept}</small>
+                          </span>
+                        </button>
                         <span className="leader-points">{person.points.toLocaleString()}<small> pts</small></span>
                         <span className="rank-change">{person.change}</span>
                       </div>
@@ -1940,14 +1946,20 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                   {[data.leaderboard[1], data.leaderboard[0], data.leaderboard[2]].map((person, position) => (
                     <div className={`podium-person podium-${position}`} key={person.userId}>
                       <div className="podium-crown">{position === 1 && <Crown size={19} />}</div>
-                      <MemberAvatar
-                        initials={person.initials}
-                        tone={person.color}
-                        size={position === 1 ? 'avatar-xl' : 'avatar-lg'}
-                        avatarId={person.avatarId}
-                        avatarUrl={person.avatarUrl}
-                      />
-                      <strong>{person.name}{person.userId === data.user.id ? ' (You)' : ''}</strong>
+                      <button
+                        type="button"
+                        className="podium-profile-btn"
+                        onClick={() => setExploreMemberId(person.userId)}
+                      >
+                        <MemberAvatar
+                          initials={person.initials}
+                          tone={person.color}
+                          size={position === 1 ? 'avatar-xl' : 'avatar-lg'}
+                          avatarId={person.avatarId}
+                          avatarUrl={person.avatarUrl}
+                        />
+                        <strong>{person.name}{person.userId === data.user.id ? ' (You)' : ''}</strong>
+                      </button>
                       <span>{person.points.toLocaleString()} pts</span>
                       <div className="podium-block"><b>{position === 1 ? '01' : position === 0 ? '02' : '03'}</b></div>
                     </div>
@@ -1959,17 +1971,23 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                 {data.leaderboard.length ? data.leaderboard.map((person) => (
                   <div className={`leader-row ${person.userId === data.user.id ? 'leader-you' : ''}`} key={person.userId}>
                     <span className="rank-number">{String(person.rank).padStart(2, '0')}</span>
-                    <MemberAvatar
-                      initials={person.initials}
-                      tone={person.color}
-                      size="avatar-sm"
-                      avatarId={person.avatarId}
-                      avatarUrl={person.avatarUrl}
-                    />
-                    <span className="leader-name">
-                      <strong>{person.name}{person.userId === data.user.id ? ' (You)' : ''}</strong>
-                      <small>{person.dept} · {person.batch}</small>
-                    </span>
+                    <button
+                      type="button"
+                      className="leader-profile-btn"
+                      onClick={() => setExploreMemberId(person.userId)}
+                    >
+                      <MemberAvatar
+                        initials={person.initials}
+                        tone={person.color}
+                        size="avatar-sm"
+                        avatarId={person.avatarId}
+                        avatarUrl={person.avatarUrl}
+                      />
+                      <span className="leader-name">
+                        <strong>{person.name}{person.userId === data.user.id ? ' (You)' : ''}</strong>
+                        <small>{person.dept} · {person.batch}</small>
+                      </span>
+                    </button>
                     <span className="leader-points">{person.points.toLocaleString()}<small> pts</small></span>
                     <span className="rank-change">{person.change}</span>
                   </div>
@@ -2066,14 +2084,20 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                   const isMe = person.userId === data.user.id
                   return (
                     <article className="member-card" key={person.userId}>
-                      <MemberAvatar
-                        initials={person.initials}
-                        tone={person.color}
-                        size="avatar-lg"
-                        avatarId={person.avatarId}
-                        avatarUrl={person.avatarUrl}
-                      />
-                      <strong>{person.name}{isMe ? ' (You)' : ''}</strong>
+                      <button
+                        type="button"
+                        className="member-card-profile-btn"
+                        onClick={() => setExploreMemberId(person.userId)}
+                      >
+                        <MemberAvatar
+                          initials={person.initials}
+                          tone={person.color}
+                          size="avatar-lg"
+                          avatarId={person.avatarId}
+                          avatarUrl={person.avatarUrl}
+                        />
+                        <strong>{person.name}{isMe ? ' (You)' : ''}</strong>
+                      </button>
                       <span>{person.dept} · {person.batch}</span>
                       <div className="member-badges-row">
                         <span className={`member-role-pill ${person.role === 'admin' ? 'member-role-lead' : ''}`}>{person.clubTitle}</span>
