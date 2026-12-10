@@ -1093,7 +1093,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
             <label className="search-box topbar-people-search">
               <Search size={14} />
               <input
-                type="search"
+                type="text"
                 aria-label="Search people on the website"
                 placeholder="Search people..."
                 value={peopleQuery}
