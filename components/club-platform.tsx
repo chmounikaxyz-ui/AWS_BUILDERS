@@ -898,16 +898,80 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
 
   function renderEventRow(activity: PortalEventItem, compact = false) {
     const date = formatActivityDate(activity.date, activity.timezone)
-    const eventTone = activity.eventType === 'Meetup' ? 'event-blue' : 'event-orange'
+    const isMeetup = activity.eventType === 'Meetup'
+    const eventTone = isMeetup ? 'event-blue' : 'event-orange'
     const rsvpBusy = busyAction === `rsvp-${activity.slug}`
+    const isOnline = activity.location.toLowerCase().includes('online')
+
+    if (!compact) {
+      return (
+        <article className={`event-card ${isMeetup ? 'event-card-meetup' : ''}`} key={activity.slug}>
+          <div className="event-card-top">
+            <div className={`event-date ${eventTone}`}>
+              <strong>{date.day}</strong>
+              <span>{date.month}</span>
+            </div>
+            <div className="event-card-badges">
+              <span className="event-type-pill">{activity.eventType.toUpperCase()}</span>
+              <span className={`event-format-pill ${isOnline ? '' : 'event-format-pill-inperson'}`}>
+                {isOnline ? <Globe2 size={10} /> : <MapPin size={10} />}
+                {isOnline ? 'ONLINE' : 'IN-PERSON'}
+              </span>
+            </div>
+          </div>
+
+          <div>
+            <h3 className="event-card-title">{activity.title}</h3>
+            {activity.description && <p className="event-card-desc">{activity.description}</p>}
+          </div>
+
+          <div className="event-card-meta">
+            <span><CalendarDays size={13} /> {formatActivityTime(activity.date, activity.timezone)}</span>
+            <span>{isOnline ? <Globe2 size={13} /> : <MapPin size={13} />} {activity.location}</span>
+            <span><Users size={13} /> {activity.rsvpCount} {activity.rsvpCount === 1 ? 'member' : 'members'} going</span>
+          </div>
+
+          <div className="event-card-foot">
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              {!isAdmin && (
+                <button
+                  type="button"
+                  disabled={rsvpBusy}
+                  className={activity.isGoing ? 'outline-button event-registered' : 'primary-button'}
+                  style={activity.isGoing ? undefined : { padding: '8px 14px', minHeight: 'auto', fontSize: '12px' }}
+                  aria-label={activity.isGoing ? `Cancel RSVP for ${activity.title}` : `RSVP for ${activity.title}`}
+                  onClick={() => handleToggleRsvp(activity)}
+                >
+                  {activity.isGoing ? <><Check size={13} /> Going</> : 'RSVP · +25 pts'}
+                </button>
+              )}
+              {activity.registrationUrl && (
+                <a className="outline-button" href={activity.registrationUrl} target="_blank" rel="noopener noreferrer">
+                  {isOnline ? 'Join session' : 'Event link'} <ExternalLink size={12} />
+                </a>
+              )}
+            </div>
+            {isAdmin && (
+              <button
+                type="button"
+                className="icon-button"
+                aria-label={`Delete ${activity.title}`}
+                onClick={() => handleDeleteEvent(activity.slug, activity.title)}
+              >
+                <Trash2 size={15} />
+              </button>
+            )}
+          </div>
+        </article>
+      )
+    }
 
     return (
-      <article className={`event-row ${compact ? 'event-row-compact' : ''}`} key={activity.slug}>
+      <article className="event-row event-row-compact" key={activity.slug}>
         <div className={`event-date ${eventTone}`}><strong>{date.day}</strong><span>{date.month}</span></div>
         <div className="event-info">
           <span className="activity-category">{activity.eventType.toUpperCase()} · {activity.rsvpCount} GOING</span>
           <h3>{activity.title}</h3>
-          {activity.description && !compact && <p className="event-description">{activity.description}</p>}
           <span className="activity-meta">{formatActivityTime(activity.date, activity.timezone)} <b>·</b> {activity.location}</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
@@ -915,33 +979,11 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
             <button
               type="button"
               disabled={rsvpBusy}
-              className={compact ? `event-action ${activity.isGoing ? 'event-registered' : ''}` : `outline-button ${activity.isGoing ? 'event-registered' : ''}`}
+              className={`event-action ${activity.isGoing ? 'event-registered' : ''}`}
               aria-label={activity.isGoing ? `Cancel RSVP for ${activity.title}` : `RSVP for ${activity.title}`}
               onClick={() => handleToggleRsvp(activity)}
             >
-              {compact ? (
-                activity.isGoing ? <Check size={15} /> : <Plus size={15} />
-              ) : (
-                <>
-                  {activity.isGoing ? <Check size={13} /> : null}
-                  <span>{activity.isGoing ? 'Going' : 'RSVP'}</span>
-                </>
-              )}
-            </button>
-          )}
-          {!compact && activity.registrationUrl && (
-            <a className="event-action" href={activity.registrationUrl} target="_blank" rel="noopener noreferrer" aria-label={`External registration for ${activity.title}`}>
-              <ExternalLink size={14} />
-            </a>
-          )}
-          {!compact && isAdmin && (
-            <button
-              type="button"
-              className="event-action"
-              aria-label={`Delete ${activity.title}`}
-              onClick={() => handleDeleteEvent(activity.slug, activity.title)}
-            >
-              <Trash2 size={14} />
+              {activity.isGoing ? <Check size={15} /> : <Plus size={15} />}
             </button>
           )}
         </div>

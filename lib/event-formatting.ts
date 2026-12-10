@@ -43,10 +43,14 @@ export function formatActivityDate(dateTime: string, timeZone: string) {
 }
 
 export function formatActivityTime(dateTime: string, timeZone: string) {
-  return new Intl.DateTimeFormat('en-US', {
+  const formatted = new Intl.DateTimeFormat('en-US', {
     timeZone,
     hour: 'numeric',
     minute: '2-digit',
     timeZoneName: 'short',
   }).format(new Date(eventStartTimestamp(dateTime, timeZone)))
+  if (timeZone === 'Asia/Kolkata' || timeZone === 'Asia/Calcutta') {
+    return formatted.replace('GMT+5:30', 'IST')
+  }
+  return formatted
 }
