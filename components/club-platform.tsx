@@ -757,18 +757,31 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
 
   async function handleUpdateMemberTitle(userId: string, nextTitle: ClubTitle, name: string) {
     const nextRole = nextTitle === 'Member' ? 'member' : 'admin'
-    const res = await fetch('/api/members', {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, role: nextRole, clubTitle: nextTitle }),
-    })
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}))
-      notify(err.error || 'Could not update role.')
-      return
+    setBusyAction(`role-${userId}`)
+    setData((prev) => ({
+      ...prev,
+      user: prev.user.id === userId ? { ...prev.user, role: nextRole, clubTitle: nextTitle } : prev.user,
+      members: prev.members.map((m) =>
+        m.userId === userId ? { ...m, role: nextRole, clubTitle: nextTitle } : m,
+      ),
+    }))
+    try {
+      const res = await fetch('/api/members', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, role: nextRole, clubTitle: nextTitle }),
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        await refreshPortal()
+        notify(err.error || 'Could not update role.')
+        return
+      }
+      await refreshPortal()
+      notify(`${name} is now assigned as ${nextTitle}.`)
+    } finally {
+      setBusyAction(null)
     }
-    await refreshPortal()
-    notify(`${name} is now assigned as ${nextTitle}.`)
   }
 
   async function handleSaveProfile(event: FormEvent) {
@@ -2066,7 +2079,9 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                         <span className={`member-role-pill ${person.role === 'admin' ? 'member-role-lead' : ''}`}>{person.clubTitle}</span>
                         {person.followsYou && !isMe && <span className="member-follows-pill">Follows you</span>}
                       </div>
-                      {person.bio && <p className="member-bio-preview">{person.bio}</p>}
+                      <p className={`member-bio-preview ${person.bio ? '' : 'member-bio-empty'}`}>
+                        {person.bio || 'No bio added yet.'}
+                      </p>
                       <div className="member-social-stats">
                         <span><b>{person.followerCount ?? 0}</b> followers</span>
                         <span>·</span>
@@ -2078,20 +2093,21 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                           </>
                         )}
                       </div>
-                      {(person.githubUrl || person.linkedinUrl) && (
-                        <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap', justifyContent: 'center' }}>
-                          {person.githubUrl && (
-                            <a className="outline-button" style={{ padding: '4px 9px', fontSize: '11px' }} href={person.githubUrl} target="_blank" rel="noopener noreferrer">
-                              GitHub <ExternalLink size={11} />
-                            </a>
-                          )}
-                          {person.linkedinUrl && (
-                            <a className="outline-button" style={{ padding: '4px 9px', fontSize: '11px' }} href={person.linkedinUrl} target="_blank" rel="noopener noreferrer">
-                              LinkedIn <ExternalLink size={11} />
-                            </a>
-                          )}
-                        </div>
-                      )}
+                      <div className="member-links-row">
+                        {person.githubUrl && (
+                          <a className="outline-button" style={{ padding: '4px 9px', fontSize: '11px' }} href={person.githubUrl} target="_blank" rel="noopener noreferrer">
+                            GitHub <ExternalLink size={11} />
+                          </a>
+                        )}
+                        {person.linkedinUrl && (
+                          <a className="outline-button" style={{ padding: '4px 9px', fontSize: '11px' }} href={person.linkedinUrl} target="_blank" rel="noopener noreferrer">
+                            LinkedIn <ExternalLink size={11} />
+                          </a>
+                        )}
+                        {!person.githubUrl && !person.linkedinUrl && (
+                          <span style={{ fontSize: '11px', color: '#94a3b8' }}>No external links added</span>
+                        )}
+                      </div>
                       <div className="member-connect-actions">
                         {!isMe && (
                           <button
@@ -2128,6 +2144,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                             aria-label={`Role for ${person.name}`}
                             className="member-role-select"
                             value={person.clubTitle}
+                            disabled={busyAction === `role-${person.userId}`}
                             onChange={(e) => handleUpdateMemberTitle(person.userId, e.target.value as ClubTitle, person.name)}
                           >
                             <option value="Member">Member</option>

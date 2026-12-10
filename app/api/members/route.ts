@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { auth, normalizeClubTitle } from '@/lib/auth/server'
@@ -33,11 +34,27 @@ export async function PATCH(request: Request) {
     ? 'Member'
     : normalizeClubTitle(parsed.data.clubTitle, 'admin')
 
-  await db.run(
+  const res = await db.run(
     'UPDATE users SET role = ?, club_title = ? WHERE id = ?',
     parsed.data.role,
     nextTitle,
     parsed.data.userId,
   )
+  if (res.changes === 0) {
+    return NextResponse.json({ error: 'Member not found.' }, { status: 404 })
+  }
+
+  if (parsed.data.userId !== session.user.id) {
+    await db.run(
+      `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+       VALUES (?, ?, ?, ?, 'Members', 0, ?)`,
+      randomUUID(),
+      parsed.data.userId,
+      'Club role updated',
+      `Your workspace title was updated to ${nextTitle}.`,
+      new Date().toISOString(),
+    )
+  }
+
   return NextResponse.json({ ok: true, role: parsed.data.role, clubTitle: nextTitle })
 }
