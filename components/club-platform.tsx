@@ -12,6 +12,7 @@ import {
   CLUB_LEAD_TITLES,
   type ActivityStatus,
   type AvatarPresetId,
+  type ClubAnnouncement,
   type ClubChallenge,
   type ClubProject,
   type ClubTitle,
@@ -144,6 +145,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const [uploadingProjKind, setUploadingProjKind] = useState<'ppt' | 'doc' | null>(null)
   const [projFormError, setProjFormError] = useState('')
   const [newAnnouncementOpen, setNewAnnouncementOpen] = useState(false)
+  const [activeAnnouncement, setActiveAnnouncement] = useState<ClubAnnouncement | null>(null)
   const [exploreMemberId, setExploreMemberId] = useState<string | null>(null)
   const [reviewChallengeId, setReviewChallengeId] = useState<string | null>(null)
 
@@ -1906,23 +1908,41 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                 )}
               </div>
               <div className="announcement-list">
-                {data.announcements.length ? data.announcements.map((item) => (
-                  <article className="announcement-item" key={item.id}>
-                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-                      <span className="announcement-date">
-                        {new Date(item.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase()} · {item.category}
-                      </span>
-                      {isAdmin && (
-                        <button type="button" className="icon-button" aria-label="Delete announcement" onClick={() => handleDeleteAnnouncement(item.id)}>
-                          <Trash2 size={14} />
+                {data.announcements.length ? data.announcements.map((item) => {
+                  const previewText = item.body.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\s+/g, ' ').trim()
+                  return (
+                    <article className="announcement-item" key={item.id}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
+                        <span className="announcement-date">
+                          {new Date(item.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase()} · {item.category}
+                        </span>
+                        {isAdmin && (
+                          <button type="button" className="icon-button" aria-label="Delete announcement" onClick={() => handleDeleteAnnouncement(item.id)}>
+                            <Trash2 size={14} />
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        className="announcement-headline-btn"
+                        onClick={() => setActiveAnnouncement(item)}
+                      >
+                        {item.title}
+                      </button>
+                      <p className="announcement-preview">{previewText}</p>
+                      <div className="announcement-foot">
+                        <span>Posted by {item.authorName}</span>
+                        <button
+                          type="button"
+                          className="announcement-read-btn"
+                          onClick={() => setActiveAnnouncement(item)}
+                        >
+                          Read message
                         </button>
-                      )}
-                    </div>
-                    <h3>{item.title}</h3>
-                    <p>{renderFormattedText(item.body)}</p>
-                    <span style={{ fontSize: '11px', color: '#64748b' }}>Posted by {item.authorName}</span>
-                  </article>
-                )) : (
+                      </div>
+                    </article>
+                  )
+                }) : (
                   <p className="empty-events-note" style={{ gridColumn: '1 / -1' }}>No announcements posted yet.</p>
                 )}
               </div>
@@ -2624,6 +2644,35 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
               <button type="submit" className="primary-button" disabled={busyAction === 'new-announcement'}>Publish update</button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Announcement Reader Modal */}
+      {activeAnnouncement && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="read-ann-title" onClick={() => setActiveAnnouncement(null)}>
+          <div className="modal-card" style={{ width: 'min(100%, 560px)' }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <span className="eyebrow">
+                  <span className="eyebrow-line" />{' '}
+                  {new Date(activeAnnouncement.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }).toUpperCase()} · {activeAnnouncement.category}
+                </span>
+                <h3 id="read-ann-title">{activeAnnouncement.title}</h3>
+              </div>
+              <button type="button" className="icon-button" aria-label="Close announcement" onClick={() => setActiveAnnouncement(null)}>
+                <X size={18} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="announcement-full-body">{renderFormattedText(activeAnnouncement.body)}</div>
+              <p className="modal-meta-line" style={{ color: '#64748b' }}>
+                Posted by {activeAnnouncement.authorName}
+              </p>
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="primary-button" onClick={() => setActiveAnnouncement(null)}>Close</button>
+            </div>
+          </div>
         </div>
       )}
 
