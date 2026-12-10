@@ -167,6 +167,13 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const displayFirstName = displayName.split(/\s+/)[0] || 'Member'
   const avatarInitials = getUserInitials(displayName)
   const unreadCount = data.notifications.filter((n) => !n.isRead).length
+  const unreadBySection = useMemo(() => {
+    const sections = new Set<string>()
+    for (const n of data.notifications) {
+      if (!n.isRead && n.linkSection) sections.add(n.linkSection)
+    }
+    return sections
+  }, [data.notifications])
   const pendingSubmissions = useMemo(
     () => data.submissions.filter((s) => s.status === 'Submitted'),
     [data.submissions],
@@ -805,6 +812,27 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
     await refreshPortal()
   }
 
+  async function markSectionNotificationsRead(linkSection: Section) {
+    const hasUnread = data.notifications.some((n) => !n.isRead && n.linkSection === linkSection)
+    if (!hasUnread) return
+    setData((prev) => ({
+      ...prev,
+      notifications: prev.notifications.map((n) =>
+        n.linkSection === linkSection ? { ...n, isRead: true } : n,
+      ),
+    }))
+    await fetch('/api/notifications', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ linkSection }),
+    })
+  }
+
+  function handleOpenAnnouncement(item: ClubAnnouncement) {
+    setActiveAnnouncement(item)
+    void markSectionNotificationsRead('Announcements')
+  }
+
   async function handleDeleteNotification(id?: string) {
     const query = id ? `id=${encodeURIComponent(id)}` : 'clearAll=1'
     const res = await fetch(`/api/notifications?${query}`, { method: 'DELETE' })
@@ -947,11 +975,14 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
               onClick={() => {
                 setSection(label)
                 setMobileNav(false)
+                if (label !== 'Announcements') {
+                  void markSectionNotificationsRead(label)
+                }
               }}
             >
               <Icon size={17} />
               <span>{label}</span>
-              {label === 'Announcements' && data.announcements.length > 0 && <span className="nav-dot" />}
+              {unreadBySection.has(label) && <span className="nav-dot" />}
             </button>
           ))}
         </nav>
@@ -1925,7 +1956,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                       <button
                         type="button"
                         className="announcement-headline-btn"
-                        onClick={() => setActiveAnnouncement(item)}
+                        onClick={() => handleOpenAnnouncement(item)}
                       >
                         {item.title}
                       </button>
@@ -1935,7 +1966,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                         <button
                           type="button"
                           className="announcement-read-btn"
-                          onClick={() => setActiveAnnouncement(item)}
+                          onClick={() => handleOpenAnnouncement(item)}
                         >
                           Read message
                         </button>

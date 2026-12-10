@@ -37,19 +37,17 @@ export async function POST(request: Request) {
   )
 
   const users = await db.all<{ id: string }>('SELECT id FROM users WHERE id != ?', session.user.id)
-  await Promise.all(
-    users.map((u) =>
-      db.run(
-        `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-         VALUES (?, ?, ?, ?, 'Announcements', 0, ?)`,
-        randomUUID(),
-        u.id,
-        parsed.data.title,
-        parsed.data.body.replace(/\s+/g, ' ').replace(/\*\*([^*]+)\*\*/g, '$1').slice(0, 120),
-        now,
-      ),
-    ),
-  )
+  for (const u of users) {
+    await db.run(
+      `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+       VALUES (?, ?, ?, ?, 'Announcements', 0, ?)`,
+      randomUUID(),
+      u.id,
+      parsed.data.title,
+      parsed.data.body.replace(/\s+/g, ' ').replace(/\*\*([^*]+)\*\*/g, '$1').slice(0, 120),
+      now,
+    )
+  }
 
   return NextResponse.json({ ok: true, id }, { status: 201 })
 }

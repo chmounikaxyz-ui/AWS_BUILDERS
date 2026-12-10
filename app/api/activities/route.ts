@@ -145,19 +145,17 @@ export async function PATCH(request: Request) {
 
   if (parsed.data.status === 'Submitted') {
     const admins = await db.all<{ id: string }>("SELECT id FROM users WHERE role = 'admin'")
-    await Promise.all(
-      admins.map((admin) =>
-        db.run(
-          `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-           VALUES (?, ?, ?, ?, 'Activities', 0, ?)`,
-          randomUUID(),
-          admin.id,
-          `New submission: ${activity.title}`,
-          `${session.user.name} submitted work for review.`,
-          now,
-        ),
-      ),
-    )
+    for (const admin of admins) {
+      await db.run(
+        `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+         VALUES (?, ?, ?, ?, 'Activities', 0, ?)`,
+        randomUUID(),
+        admin.id,
+        `New submission: ${activity.title}`,
+        `${session.user.name} submitted work for review.`,
+        now,
+      )
+    }
   }
 
   return NextResponse.json({ ok: true, status: parsed.data.status, pointsAwarded })
@@ -195,19 +193,17 @@ export async function POST(request: Request) {
   )
 
   const members = await db.all<{ id: string }>("SELECT id FROM users WHERE role != 'admin'")
-  await Promise.all(
-    members.map((member) =>
-      db.run(
-        `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-         VALUES (?, ?, ?, ?, 'Activities', 0, ?)`,
-        randomUUID(),
-        member.id,
-        `New challenge: ${parsed.data.title}`,
-        `${parsed.data.dueLabel} · Earn +${parsed.data.points} pts.`,
-        now,
-      ),
-    ),
-  )
+  for (const member of members) {
+    await db.run(
+      `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+       VALUES (?, ?, ?, ?, 'Activities', 0, ?)`,
+      randomUUID(),
+      member.id,
+      `New challenge: ${parsed.data.title}`,
+      `${parsed.data.dueLabel} · Earn +${parsed.data.points} pts.`,
+      now,
+    )
+  }
 
   return NextResponse.json({ ok: true, id }, { status: 201 })
 }

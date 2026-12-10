@@ -28,22 +28,20 @@ export async function POST(request: Request) {
 
   const created = await createCmsActivity(parsed.data)
   const db = await getDb()
-  const members = await db.all<{ id: string }>("SELECT id FROM users WHERE role != 'admin'")
+  const recipients = await db.all<{ id: string }>('SELECT id FROM users WHERE id != ?', session.user.id)
   const now = new Date().toISOString()
 
-  await Promise.all(
-    members.map((m) =>
-      db.run(
-        `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-         VALUES (?, ?, ?, ?, 'Events', 0, ?)`,
-        randomUUID(),
-        m.id,
-        `New event: ${created.title}`,
-        `${created.eventType} · ${created.location}`,
-        now,
-      ),
-    ),
-  )
+  for (const r of recipients) {
+    await db.run(
+      `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+       VALUES (?, ?, ?, ?, 'Events', 0, ?)`,
+      randomUUID(),
+      r.id,
+      `New event: ${created.title}`,
+      `${created.eventType} · ${created.location}`,
+      now,
+    )
+  }
 
   return NextResponse.json({ ok: true, event: created }, { status: 201 })
 }

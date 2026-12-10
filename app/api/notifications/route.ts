@@ -6,6 +6,7 @@ import { getDb } from '@/lib/db'
 const notifSchema = z.object({
   id: z.string().optional(),
   markAll: z.boolean().optional(),
+  linkSection: z.string().trim().min(1).max(40).optional(),
 })
 
 export async function PATCH(request: Request) {
@@ -19,6 +20,12 @@ export async function PATCH(request: Request) {
   const db = await getDb()
   if (parsed.data.markAll) {
     await db.run('UPDATE notifications SET is_read = 1 WHERE user_id = ?', session.user.id)
+  } else if (parsed.data.linkSection) {
+    await db.run(
+      'UPDATE notifications SET is_read = 1 WHERE user_id = ? AND link_section = ? AND is_read = 0',
+      session.user.id,
+      parsed.data.linkSection,
+    )
   } else if (parsed.data.id) {
     await db.run('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', parsed.data.id, session.user.id)
   }
