@@ -2094,18 +2094,31 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                         )}
                       </div>
                       <div className="member-links-row">
-                        {person.githubUrl && (
+                        {person.githubUrl ? (
                           <a className="outline-button" style={{ padding: '4px 9px', fontSize: '11px' }} href={person.githubUrl} target="_blank" rel="noopener noreferrer">
                             GitHub <ExternalLink size={11} />
                           </a>
+                        ) : isMe ? (
+                          <button type="button" className="outline-button outline-button-muted" style={{ padding: '4px 9px', fontSize: '11px', cursor: 'pointer' }} onClick={() => openProfileModal(false)}>
+                            + GitHub
+                          </button>
+                        ) : (
+                          <span className="outline-button outline-button-muted" style={{ padding: '4px 9px', fontSize: '11px' }} title="Member hasn't added GitHub yet">
+                            GitHub · Not added
+                          </span>
                         )}
-                        {person.linkedinUrl && (
+                        {person.linkedinUrl ? (
                           <a className="outline-button" style={{ padding: '4px 9px', fontSize: '11px' }} href={person.linkedinUrl} target="_blank" rel="noopener noreferrer">
                             LinkedIn <ExternalLink size={11} />
                           </a>
-                        )}
-                        {!person.githubUrl && !person.linkedinUrl && (
-                          <span style={{ fontSize: '11px', color: '#94a3b8' }}>No external links added</span>
+                        ) : isMe ? (
+                          <button type="button" className="outline-button outline-button-muted" style={{ padding: '4px 9px', fontSize: '11px', cursor: 'pointer' }} onClick={() => openProfileModal(false)}>
+                            + LinkedIn
+                          </button>
+                        ) : (
+                          <span className="outline-button outline-button-muted" style={{ padding: '4px 9px', fontSize: '11px' }} title="Member hasn't added LinkedIn yet">
+                            LinkedIn · Not added
+                          </span>
                         )}
                       </div>
                       <div className="member-connect-actions">
@@ -2976,15 +2989,47 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                         : <><UserPlus size={14} /> Follow builder</>}
                   </button>
                 )}
-                {exploredMember.githubUrl && (
+                {exploredMember.githubUrl ? (
                   <a className="outline-button" href={exploredMember.githubUrl} target="_blank" rel="noopener noreferrer">
                     GitHub <ExternalLink size={12} />
                   </a>
+                ) : exploredMember.userId === data.user.id ? (
+                  <button
+                    type="button"
+                    className="outline-button outline-button-muted"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      setExploreMemberId(null)
+                      openProfileModal(false)
+                    }}
+                  >
+                    + Add GitHub
+                  </button>
+                ) : (
+                  <span className="outline-button outline-button-muted" title="Member hasn't added their GitHub link yet">
+                    GitHub · Not added
+                  </span>
                 )}
-                {exploredMember.linkedinUrl && (
+                {exploredMember.linkedinUrl ? (
                   <a className="outline-button" href={exploredMember.linkedinUrl} target="_blank" rel="noopener noreferrer">
                     LinkedIn <ExternalLink size={12} />
                   </a>
+                ) : exploredMember.userId === data.user.id ? (
+                  <button
+                    type="button"
+                    className="outline-button outline-button-muted"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      setExploreMemberId(null)
+                      openProfileModal(false)
+                    }}
+                  >
+                    + Add LinkedIn
+                  </button>
+                ) : (
+                  <span className="outline-button outline-button-muted" title="Member hasn't added their LinkedIn link yet">
+                    LinkedIn · Not added
+                  </span>
                 )}
               </div>
 
