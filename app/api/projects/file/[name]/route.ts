@@ -29,40 +29,50 @@ export async function GET(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: 'Invalid file name.' }, { status: 400 })
   }
 
-  const db = getDb()
-  const record = db
-    .prepare('SELECT ppt_file, ppt_file_name, doc_file, doc_file_name FROM projects WHERE ppt_file = ? OR doc_file = ? LIMIT 1')
-    .get(safeName, safeName) as {
-      ppt_file: string
-      ppt_file_name: string
-      doc_file: string
-      doc_file_name: string
-    } | undefined
+  const db = await getDb()
+  const record = await db.get<{
+    ppt_file: string
+    ppt_file_name: string
+    doc_file: string
+    doc_file_name: string
+  }>(
+    'SELECT ppt_file, ppt_file_name, doc_file, doc_file_name FROM projects WHERE ppt_file = ? OR doc_file = ? LIMIT 1',
+    safeName,
+    safeName,
+  )
 
   if (!record) {
     return NextResponse.json({ error: 'File not found.' }, { status: 404 })
   }
 
   const originalName = record.ppt_file === safeName ? record.ppt_file_name : record.doc_file_name
-  const filePath = path.join(process.cwd(), '.data', 'uploads', safeName)
+  const storedFile = await db.get<{ data: Uint8Array | null; content_type: string; original_name: string }>(
+    'SELECT data, content_type, original_name FROM uploaded_files WHERE stored_name = ? LIMIT 1',
+    safeName,
+  )
 
-  try {
-    const data = await fs.readFile(filePath)
-    const ext = path.extname(safeName).toLowerCase()
-    const contentType = MIME_MAP[ext] || 'application/octet-stream'
-    const displayName = (originalName || safeName).replace(/["\r\n]/g, '')
-    const inlineTypes = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.txt', '.md']
-    const disposition = inlineTypes.includes(ext) ? 'inline' : 'attachment'
+  let fileBytes: Uint8Array | null = storedFile?.data ?? null
+  if (!fileBytes && process.env.VERCEL !== '1') {
+    const filePath = path.join(process.cwd(), '.data', 'uploads', safeName)
+    fileBytes = await fs.readFile(filePath).catch(() => null)
+  }
 
-    return new NextResponse(data, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Content-Disposition': `${disposition}; filename="${displayName}"`,
-        'X-Content-Type-Options': 'nosniff',
-      },
-    })
-  } catch {
+  if (!fileBytes) {
     return NextResponse.json({ error: 'File not found.' }, { status: 404 })
   }
+
+  const ext = path.extname(safeName).toLowerCase()
+  const contentType = MIME_MAP[ext] || storedFile?.content_type || 'application/octet-stream'
+  const displayName = (originalName || storedFile?.original_name || safeName).replace(/["\r\n]/g, '')
+  const inlineTypes = ['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.txt', '.md']
+  const disposition = inlineTypes.includes(ext) ? 'inline' : 'attachment'
+
+  return new NextResponse(Buffer.from(fileBytes), {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Content-Disposition': `${disposition}; filename="${displayName}"`,
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
 }

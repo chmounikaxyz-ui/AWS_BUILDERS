@@ -27,22 +27,24 @@ export async function POST(request: Request) {
   }
 
   const created = await createCmsActivity(parsed.data)
-  const db = getDb()
-  const members = db.prepare("SELECT id FROM users WHERE role != 'admin'").all() as Array<{ id: string }>
+  const db = await getDb()
+  const members = await db.all<{ id: string }>("SELECT id FROM users WHERE role != 'admin'")
   const now = new Date().toISOString()
-  const insertNotif = db.prepare(`
-    INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-    VALUES (?, ?, ?, ?, 'Events', 0, ?)
-  `)
-  for (const m of members) {
-    insertNotif.run(
-      randomUUID(),
-      m.id,
-      `New event: ${created.title}`,
-      `${created.eventType} · ${created.location}`,
-      now,
-    )
-  }
+
+  await Promise.all(
+    members.map((m) =>
+      db.run(
+        `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+         VALUES (?, ?, ?, ?, 'Events', 0, ?)`,
+        randomUUID(),
+        m.id,
+        `New event: ${created.title}`,
+        `${created.eventType} · ${created.location}`,
+        now,
+      ),
+    ),
+  )
+
   return NextResponse.json({ ok: true, event: created }, { status: 201 })
 }
 
@@ -55,8 +57,8 @@ export async function DELETE(request: Request) {
   const slug = searchParams.get('slug') ?? ''
   const ok = await deleteCmsActivity(slug)
   if (!ok) return NextResponse.json({ error: 'Event not found.' }, { status: 404 })
-  const db = getDb()
-  db.prepare('DELETE FROM event_rsvps WHERE event_slug = ?').run(slug)
-  db.prepare("DELETE FROM point_ledger WHERE source IN ('event', 'rsvp') AND source_id = ?").run(slug)
+  const db = await getDb()
+  await db.run('DELETE FROM event_rsvps WHERE event_slug = ?', slug)
+  await db.run("DELETE FROM point_ledger WHERE source IN ('event', 'rsvp') AND source_id = ?", slug)
   return NextResponse.json({ ok: true })
 }

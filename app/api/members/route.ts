@@ -21,10 +21,10 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Invalid role update.' }, { status: 400 })
   }
 
-  const db = getDb()
+  const db = await getDb()
   if (parsed.data.userId === session.user.id && parsed.data.role === 'member') {
-    const adminCount = (db.prepare("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'").get() as { cnt: number }).cnt
-    if (adminCount <= 1) {
+    const adminRow = await db.get<{ cnt: number | string }>("SELECT COUNT(*) AS cnt FROM users WHERE role = 'admin'")
+    if (Number(adminRow?.cnt ?? 0) <= 1) {
       return NextResponse.json({ error: 'At least one Club Lead must remain.' }, { status: 400 })
     }
   }
@@ -33,7 +33,8 @@ export async function PATCH(request: Request) {
     ? 'Member'
     : normalizeClubTitle(parsed.data.clubTitle, 'admin')
 
-  db.prepare('UPDATE users SET role = ?, club_title = ? WHERE id = ?').run(
+  await db.run(
+    'UPDATE users SET role = ?, club_title = ? WHERE id = ?',
     parsed.data.role,
     nextTitle,
     parsed.data.userId,

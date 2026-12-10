@@ -62,8 +62,8 @@ const resetPasswordSchema = z.object({
   newPassword: z.string().min(8, 'Password must be at least 8 characters.').max(128),
 })
 
-function attachSessionCookie(request: Request, response: NextResponse, userId: string) {
-  const token = signSessionToken(userId)
+async function attachSessionCookie(request: Request, response: NextResponse, userId: string) {
+  const token = await signSessionToken(userId)
   const isHttps =
     request.headers.get('x-forwarded-proto') === 'https' ||
     request.url.startsWith('https://')
@@ -86,7 +86,7 @@ async function handleLocalGet(subpath: string) {
 }
 
 async function handleLocalPost(request: Request, subpath: string) {
-  const db = getDb()
+  const db = await getDb()
   const body = await request.json().catch(() => ({}))
 
   if (subpath === 'firebase-session') {
@@ -96,9 +96,10 @@ async function handleLocalPost(request: Request, subpath: string) {
     }
     try {
       const claims = await verifyFirebaseIdToken(parsed.data.idToken)
-      const existing = db
-        .prepare('SELECT id, role, club_title FROM users WHERE lower(email) = ?')
-        .get(claims.email) as { id: string; role: string; club_title: string } | undefined
+      const existing = await db.get<{ id: string; role: string; club_title: string }>(
+        'SELECT id, role, club_title FROM users WHERE lower(email) = ?',
+        claims.email,
+      )
 
       let role: UserRole = 'member'
       let clubTitle: ClubTitle = 'Member'
@@ -111,7 +112,7 @@ async function handleLocalPost(request: Request, subpath: string) {
         clubTitle = normalizeClubTitle(parsed.data.clubTitle, 'admin')
       }
 
-      const clubUser = ensureClubUser({
+      const clubUser = await ensureClubUser({
         id: `fb-${claims.uid}`,
         email: claims.email,
         name: parsed.data.name || claims.name,
@@ -143,7 +144,7 @@ async function handleLocalPost(request: Request, subpath: string) {
           clubTitle: clubUser.clubTitle,
         },
       })
-      attachSessionCookie(request, response, clubUser.id)
+      await attachSessionCookie(request, response, clubUser.id)
       return response
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Firebase token verification failed.'
@@ -157,7 +158,7 @@ async function handleLocalPost(request: Request, subpath: string) {
       return NextResponse.json({ message: parsed.error.issues[0]?.message || 'Invalid registration details.' }, { status: 400 })
     }
     const email = parsed.data.email.toLowerCase()
-    const existing = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email)
+    const existing = await db.get('SELECT id FROM users WHERE lower(email) = ?', email)
     if (existing) {
       return NextResponse.json({ message: 'An account with this email already exists. Try signing in instead.' }, { status: 409 })
     }
@@ -183,21 +184,32 @@ async function handleLocalPost(request: Request, subpath: string) {
 
     const userId = `usr-${randomUUID()}`
     const now = new Date().toISOString()
-    const totalUsers = (db.prepare('SELECT COUNT(*) AS c FROM users').get() as { c: number }).c
+    const totalRow = await db.get<{ c: number | string }>('SELECT COUNT(*) AS c FROM users')
+    const totalUsers = Number(totalRow?.c ?? 0)
     const palette = ['avatar-orange', 'avatar-blue', 'avatar-green', 'avatar-violet']
     const color = palette[totalUsers % palette.length]
     const department = parsed.data.department || 'Computer Science'
     const batch = parsed.data.batch || 'Batch 2026'
 
-    db.prepare(`
-      INSERT INTO users (id, email, name, password_hash, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, 'cloud-architect', '', 0, '[]', ?)
-    `).run(userId, email, parsed.data.name, hashPassword(parsed.data.password), role, clubTitle, department, batch, color, now)
+    await db.run(
+      `INSERT INTO users (id, email, name, password_hash, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, 'cloud-architect', '', 0, '[]', ?)`,
+      userId,
+      email,
+      parsed.data.name,
+      hashPassword(parsed.data.password),
+      role,
+      clubTitle,
+      department,
+      batch,
+      color,
+      now,
+    )
 
     const response = NextResponse.json({
       user: { id: userId, email, name: parsed.data.name, role, clubTitle },
     })
-    attachSessionCookie(request, response, userId)
+    await attachSessionCookie(request, response, userId)
     return response
   }
 
@@ -207,9 +219,14 @@ async function handleLocalPost(request: Request, subpath: string) {
       return NextResponse.json({ message: parsed.error.issues[0]?.message || 'Invalid credentials.' }, { status: 400 })
     }
     const email = parsed.data.email.toLowerCase()
-    const user = db
-      .prepare('SELECT id, email, name, password_hash, role, club_title FROM users WHERE lower(email) = ?')
-      .get(email) as { id: string; email: string; name: string; password_hash: string; role: string; club_title: string } | undefined
+    const user = await db.get<{
+      id: string
+      email: string
+      name: string
+      password_hash: string
+      role: string
+      club_title: string
+    }>('SELECT id, email, name, password_hash, role, club_title FROM users WHERE lower(email) = ?', email)
 
     if (!user || !verifyPassword(parsed.data.password, user.password_hash)) {
       return NextResponse.json({ message: 'Incorrect email or password. Please check your details and try again.' }, { status: 401 })
@@ -234,7 +251,7 @@ async function handleLocalPost(request: Request, subpath: string) {
     const response = NextResponse.json({
       user: { id: user.id, email: user.email, name: user.name, role, clubTitle },
     })
-    attachSessionCookie(request, response, user.id)
+    await attachSessionCookie(request, response, user.id)
     return response
   }
 
@@ -255,13 +272,18 @@ async function handleLocalPost(request: Request, subpath: string) {
       return NextResponse.json({ message: 'Please enter a valid email address.' }, { status: 400 })
     }
     const email = parsed.data.email.toLowerCase()
-    const user = db.prepare('SELECT id FROM users WHERE lower(email) = ?').get(email) as { id: string } | undefined
+    const user = await db.get<{ id: string }>('SELECT id FROM users WHERE lower(email) = ?', email)
 
     let previewResetUrl: string | undefined
     if (user) {
       const token = randomBytes(24).toString('hex')
       const expiresAt = Date.now() + 1000 * 60 * 30
-      db.prepare('INSERT INTO password_reset_tokens (token, user_id, expires_at, used) VALUES (?, ?, ?, 0)').run(token, user.id, expiresAt)
+      await db.run(
+        'INSERT INTO password_reset_tokens (token, user_id, expires_at, used) VALUES (?, ?, ?, 0)',
+        token,
+        user.id,
+        expiresAt,
+      )
       const base = parsed.data.redirectTo || '/reset-password'
       const sep = base.includes('?') ? '&' : '?'
       previewResetUrl = `${base}${sep}token=${token}`
@@ -275,16 +297,19 @@ async function handleLocalPost(request: Request, subpath: string) {
     if (!parsed.success) {
       return NextResponse.json({ message: parsed.error.issues[0]?.message || 'Invalid password reset request.' }, { status: 400 })
     }
-    const record = db
-      .prepare('SELECT token, user_id, expires_at, used FROM password_reset_tokens WHERE token = ?')
-      .get(parsed.data.token) as { token: string; user_id: string; expires_at: number; used: number } | undefined
+    const record = await db.get<{
+      token: string
+      user_id: string
+      expires_at: number | string
+      used: number | string
+    }>('SELECT token, user_id, expires_at, used FROM password_reset_tokens WHERE token = ?', parsed.data.token)
 
-    if (!record || record.used === 1 || record.expires_at < Date.now()) {
+    if (!record || Number(record.used) === 1 || Number(record.expires_at) < Date.now()) {
       return NextResponse.json({ message: 'This reset link is invalid or has expired. Please request a new one.' }, { status: 400 })
     }
 
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hashPassword(parsed.data.newPassword), record.user_id)
-    db.prepare('UPDATE password_reset_tokens SET used = 1 WHERE token = ?').run(record.token)
+    await db.run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(parsed.data.newPassword), record.user_id)
+    await db.run('UPDATE password_reset_tokens SET used = 1 WHERE token = ?', record.token)
 
     return NextResponse.json({ status: true })
   }

@@ -61,19 +61,18 @@ export async function POST(request: Request) {
   const docCheck = normalizeOptionalHttpUrl(parsed.data.docUrl, 'Document link')
   if (docCheck.error) return NextResponse.json({ error: docCheck.error }, { status: 400 })
 
-  const db = getDb()
+  const db = await getDb()
   const id = `proj-${randomUUID().slice(0, 8)}`
   const now = new Date().toISOString()
   const normalizedTags = parsed.data.tags.map((t) => t.toUpperCase())
 
-  db.prepare(`
-    INSERT INTO projects (
-      id, author_id, title, summary, tags, repo_url, demo_url,
-      ppt_url, doc_url, ppt_file, ppt_file_name, doc_file, doc_file_name,
-      featured, created_at
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-  `).run(
+  await db.run(
+    `INSERT INTO projects (
+       id, author_id, title, summary, tags, repo_url, demo_url,
+       ppt_url, doc_url, ppt_file, ppt_file_name, doc_file, doc_file_name,
+       featured, created_at
+     )
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
     id,
     session.user.id,
     parsed.data.title,
@@ -91,28 +90,39 @@ export async function POST(request: Request) {
   )
 
   if (session.user.role !== 'admin') {
-    db.prepare(`
-      INSERT OR IGNORE INTO point_ledger (id, user_id, source, source_id, points, created_at)
-      VALUES (?, ?, 'project', ?, 100, ?)
-    `).run(randomUUID(), session.user.id, id, now)
+    await db.run(
+      `INSERT INTO point_ledger (id, user_id, source, source_id, points, created_at)
+       VALUES (?, ?, 'project', ?, 100, ?)
+       ON CONFLICT (user_id, source, source_id) DO NOTHING`,
+      randomUUID(),
+      session.user.id,
+      id,
+      now,
+    )
   }
 
   const uniqueCoBuilders = Array.from(new Set(parsed.data.collaboratorIds)).filter(
     (uid) => uid !== session.user.id,
   )
   for (const coId of uniqueCoBuilders) {
-    const memberExists = db.prepare('SELECT id FROM users WHERE id = ?').get(coId)
+    const memberExists = await db.get('SELECT id FROM users WHERE id = ?', coId)
     if (!memberExists) continue
-    db.prepare(`
-      INSERT OR IGNORE INTO project_collaborations (
-        id, project_id, requester_id, owner_id, role_wanted, message, status, created_at, updated_at
-      )
-      VALUES (?, ?, ?, ?, 'Team member', 'Built this project together.', 'accepted', ?, ?)
-    `).run(`collab-${randomUUID().slice(0, 8)}`, id, coId, session.user.id, now, now)
-    db.prepare(`
-      INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-      VALUES (?, ?, 'Added to project team', ?, 'Projects', 0, ?)
-    `).run(
+    await db.run(
+      `INSERT INTO project_collaborations (
+         id, project_id, requester_id, owner_id, role_wanted, message, status, created_at, updated_at
+       )
+       VALUES (?, ?, ?, ?, 'Team member', 'Built this project together.', 'accepted', ?, ?)
+       ON CONFLICT (project_id, requester_id) DO NOTHING`,
+      `collab-${randomUUID().slice(0, 8)}`,
+      id,
+      coId,
+      session.user.id,
+      now,
+      now,
+    )
+    await db.run(
+      `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+       VALUES (?, ?, 'Added to project team', ?, 'Projects', 0, ?)`,
       `notif-${randomUUID().slice(0, 8)}`,
       coId,
       `${session.user.name} mentioned you on project "${parsed.data.title}".`,
@@ -133,10 +143,14 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Invalid project update.' }, { status: 400 })
   }
 
-  const db = getDb()
-  const existing = db
-    .prepare('SELECT id, author_id, featured, title, summary FROM projects WHERE id = ?')
-    .get(parsed.data.id) as { id: string; author_id: string; featured: number; title: string; summary: string } | undefined
+  const db = await getDb()
+  const existing = await db.get<{
+    id: string
+    author_id: string
+    featured: number
+    title: string
+    summary: string
+  }>('SELECT id, author_id, featured, title, summary FROM projects WHERE id = ?', parsed.data.id)
 
   if (!existing) return NextResponse.json({ error: 'Project not found.' }, { status: 404 })
 
@@ -152,7 +166,8 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  db.prepare('UPDATE projects SET featured = ?, title = ?, summary = ? WHERE id = ?').run(
+  await db.run(
+    'UPDATE projects SET featured = ?, title = ?, summary = ? WHERE id = ?',
     parsed.data.featured !== undefined ? (parsed.data.featured ? 1 : 0) : existing.featured,
     parsed.data.title ?? existing.title,
     parsed.data.summary ?? existing.summary,
@@ -164,36 +179,42 @@ export async function PATCH(request: Request) {
     const desiredIds = Array.from(new Set(parsed.data.collaboratorIds)).filter(
       (uid) => uid !== existing.author_id,
     )
-    const currentRows = db
-      .prepare("SELECT id, requester_id FROM project_collaborations WHERE project_id = ? AND status = 'accepted'")
-      .all(existing.id) as Array<{ id: string; requester_id: string }>
+    const currentRows = await db.all<{ id: string; requester_id: string }>(
+      "SELECT id, requester_id FROM project_collaborations WHERE project_id = ? AND status = 'accepted'",
+      existing.id,
+    )
     const currentSet = new Set(currentRows.map((r) => r.requester_id))
     const desiredSet = new Set(desiredIds)
 
     for (const r of currentRows) {
       if (!desiredSet.has(r.requester_id)) {
-        db.prepare('DELETE FROM project_collaborations WHERE id = ?').run(r.id)
+        await db.run('DELETE FROM project_collaborations WHERE id = ?', r.id)
       }
     }
     for (const coId of desiredIds) {
       if (currentSet.has(coId)) continue
-      const memberExists = db.prepare('SELECT id FROM users WHERE id = ?').get(coId)
+      const memberExists = await db.get('SELECT id FROM users WHERE id = ?', coId)
       if (!memberExists) continue
-      db.prepare(`
-        INSERT INTO project_collaborations (
-          id, project_id, requester_id, owner_id, role_wanted, message, status, created_at, updated_at
-        )
-        VALUES (?, ?, ?, ?, 'Co-builder', 'Built this project together.', 'accepted', ?, ?)
-        ON CONFLICT(project_id, requester_id) DO UPDATE SET
-          status = 'accepted',
-          role_wanted = CASE WHEN project_collaborations.role_wanted = '' THEN 'Co-builder' ELSE project_collaborations.role_wanted END,
-          updated_at = excluded.updated_at
-      `).run(`collab-${randomUUID().slice(0, 8)}`, existing.id, coId, existing.author_id, now, now)
+      await db.run(
+        `INSERT INTO project_collaborations (
+           id, project_id, requester_id, owner_id, role_wanted, message, status, created_at, updated_at
+         )
+         VALUES (?, ?, ?, ?, 'Co-builder', 'Built this project together.', 'accepted', ?, ?)
+         ON CONFLICT(project_id, requester_id) DO UPDATE SET
+           status = 'accepted',
+           role_wanted = CASE WHEN project_collaborations.role_wanted = '' THEN 'Co-builder' ELSE project_collaborations.role_wanted END,
+           updated_at = excluded.updated_at`,
+        `collab-${randomUUID().slice(0, 8)}`,
+        existing.id,
+        coId,
+        existing.author_id,
+        now,
+        now,
+      )
       if (coId !== session.user.id) {
-        db.prepare(`
-          INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-          VALUES (?, ?, 'Added to project team', ?, 'Projects', 0, ?)
-        `).run(
+        await db.run(
+          `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+           VALUES (?, ?, 'Added to project team', ?, 'Projects', 0, ?)`,
           `notif-${randomUUID().slice(0, 8)}`,
           coId,
           `${session.user.name} mentioned you on project "${existing.title}".`,
@@ -212,15 +233,15 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url)
   const id = searchParams.get('id') ?? ''
-  const db = getDb()
-  const existing = db.prepare('SELECT author_id FROM projects WHERE id = ?').get(id) as { author_id: string } | undefined
+  const db = await getDb()
+  const existing = await db.get<{ author_id: string }>('SELECT author_id FROM projects WHERE id = ?', id)
   if (!existing) return NextResponse.json({ error: 'Project not found.' }, { status: 404 })
   if (existing.author_id !== session.user.id && session.user.role !== 'admin') {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   }
 
-  db.prepare('DELETE FROM projects WHERE id = ?').run(id)
-  db.prepare(`DELETE FROM point_ledger WHERE user_id = ? AND source = 'project' AND source_id = ?`).run(existing.author_id, id)
+  await db.run('DELETE FROM projects WHERE id = ?', id)
+  await db.run(`DELETE FROM point_ledger WHERE user_id = ? AND source = 'project' AND source_id = ?`, existing.author_id, id)
 
   return NextResponse.json({ ok: true })
 }

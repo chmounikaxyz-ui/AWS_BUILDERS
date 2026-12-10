@@ -16,11 +16,11 @@ export async function PATCH(request: Request) {
   const parsed = notifSchema.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: 'Invalid request.' }, { status: 400 })
 
-  const db = getDb()
+  const db = await getDb()
   if (parsed.data.markAll) {
-    db.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').run(session.user.id)
+    await db.run('UPDATE notifications SET is_read = 1 WHERE user_id = ?', session.user.id)
   } else if (parsed.data.id) {
-    db.prepare('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?').run(parsed.data.id, session.user.id)
+    await db.run('UPDATE notifications SET is_read = 1 WHERE id = ? AND user_id = ?', parsed.data.id, session.user.id)
   }
 
   return NextResponse.json({ ok: true })
@@ -33,10 +33,10 @@ export async function DELETE(request: Request) {
   const { searchParams } = new URL(request.url)
   const id = searchParams.get('id')
   const clearAll = searchParams.get('clearAll') === '1' || searchParams.get('clearAll') === 'true'
-  const db = getDb()
+  const db = await getDb()
 
   if (clearAll) {
-    db.prepare('DELETE FROM notifications WHERE user_id = ?').run(session.user.id)
+    await db.run('DELETE FROM notifications WHERE user_id = ?', session.user.id)
     return NextResponse.json({ ok: true })
   }
 
@@ -44,6 +44,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ error: 'Notification ID or clearAll flag required.' }, { status: 400 })
   }
 
-  db.prepare('DELETE FROM notifications WHERE id = ? AND user_id = ?').run(id, session.user.id)
+  await db.run('DELETE FROM notifications WHERE id = ? AND user_id = ?', id, session.user.id)
   return NextResponse.json({ ok: true })
 }

@@ -50,12 +50,11 @@ export async function PATCH(request: Request) {
   const githubCheck = normalizeOptionalUrl(parsed.data.githubUrl, 'GitHub URL')
   if (githubCheck.error) return NextResponse.json({ error: githubCheck.error }, { status: 400 })
 
-  const db = getDb()
-  db.prepare(`
-    UPDATE users
-    SET name = ?, department = ?, batch = ?, bio = ?, github_url = ?, linkedin_url = ?, avatar_color = ?, avatar_id = ?, avatar_url = ?
-    WHERE id = ?
-  `).run(
+  const db = await getDb()
+  await db.run(
+    `UPDATE users
+     SET name = ?, department = ?, batch = ?, bio = ?, github_url = ?, linkedin_url = ?, avatar_color = ?, avatar_id = ?, avatar_url = ?
+     WHERE id = ?`,
     parsed.data.name,
     parsed.data.department,
     parsed.data.batch,
@@ -75,8 +74,8 @@ export async function DELETE() {
   const { data: session } = await auth.getSession()
   if (!session?.user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const db = getDb()
-  const result = db.prepare('DELETE FROM users WHERE id = ?').run(session.user.id)
+  const db = await getDb()
+  const result = await db.run('DELETE FROM users WHERE id = ?', session.user.id)
   if (result.changes === 0) {
     return NextResponse.json({ error: 'Account not found.' }, { status: 404 })
   }

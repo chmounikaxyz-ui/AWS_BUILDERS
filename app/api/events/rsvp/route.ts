@@ -18,41 +18,50 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Invalid event slug.' }, { status: 400 })
   }
 
-  const db = getDb()
-  const existing = db
-    .prepare('SELECT status FROM event_rsvps WHERE event_slug = ? AND user_id = ?')
-    .get(parsed.data.eventSlug, session.user.id)
+  const db = await getDb()
+  const existing = await db.get(
+    'SELECT status FROM event_rsvps WHERE event_slug = ? AND user_id = ?',
+    parsed.data.eventSlug,
+    session.user.id,
+  )
 
   const now = new Date().toISOString()
   let isGoing = false
 
   if (existing) {
-    db.prepare('DELETE FROM event_rsvps WHERE event_slug = ? AND user_id = ?').run(
-      parsed.data.eventSlug,
-      session.user.id,
-    )
-    db.prepare(`DELETE FROM point_ledger WHERE user_id = ? AND source = 'event' AND source_id = ?`).run(
+    await db.run('DELETE FROM event_rsvps WHERE event_slug = ? AND user_id = ?', parsed.data.eventSlug, session.user.id)
+    await db.run(
+      `DELETE FROM point_ledger WHERE user_id = ? AND source = 'event' AND source_id = ?`,
       session.user.id,
       parsed.data.eventSlug,
     )
     isGoing = false
   } else {
-    db.prepare(`
-      INSERT INTO event_rsvps (event_slug, user_id, status, created_at)
-      VALUES (?, ?, 'going', ?)
-    `).run(parsed.data.eventSlug, session.user.id, now)
+    await db.run(
+      `INSERT INTO event_rsvps (event_slug, user_id, status, created_at)
+       VALUES (?, ?, 'going', ?)`,
+      parsed.data.eventSlug,
+      session.user.id,
+      now,
+    )
     if (session.user.role !== 'admin') {
-      db.prepare(`
-        INSERT OR IGNORE INTO point_ledger (id, user_id, source, source_id, points, created_at)
-        VALUES (?, ?, 'event', ?, 25, ?)
-      `).run(randomUUID(), session.user.id, parsed.data.eventSlug, now)
+      await db.run(
+        `INSERT INTO point_ledger (id, user_id, source, source_id, points, created_at)
+         VALUES (?, ?, 'event', ?, 25, ?)
+         ON CONFLICT (user_id, source, source_id) DO NOTHING`,
+        randomUUID(),
+        session.user.id,
+        parsed.data.eventSlug,
+        now,
+      )
     }
     isGoing = true
   }
 
-  const countRow = db
-    .prepare('SELECT COUNT(*) AS cnt FROM event_rsvps WHERE event_slug = ?')
-    .get(parsed.data.eventSlug) as { cnt: number }
+  const countRow = await db.get<{ cnt: number | string }>(
+    'SELECT COUNT(*) AS cnt FROM event_rsvps WHERE event_slug = ?',
+    parsed.data.eventSlug,
+  )
 
-  return NextResponse.json({ ok: true, isGoing, rsvpCount: Number(countRow.cnt ?? 0) })
+  return NextResponse.json({ ok: true, isGoing, rsvpCount: Number(countRow?.cnt ?? 0) })
 }

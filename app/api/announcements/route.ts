@@ -21,23 +21,35 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid announcement.' }, { status: 400 })
   }
 
-  const db = getDb()
+  const db = await getDb()
   const id = `ann-${randomUUID().slice(0, 8)}`
   const now = new Date().toISOString()
 
-  db.prepare(`
-    INSERT INTO announcements (id, category, title, body, author_id, created_at)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(id, parsed.data.category, parsed.data.title, parsed.data.body, session.user.id, now)
+  await db.run(
+    `INSERT INTO announcements (id, category, title, body, author_id, created_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+    id,
+    parsed.data.category,
+    parsed.data.title,
+    parsed.data.body,
+    session.user.id,
+    now,
+  )
 
-  const users = db.prepare('SELECT id FROM users WHERE id != ?').all(session.user.id) as Array<{ id: string }>
-  const insertNotif = db.prepare(`
-    INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-    VALUES (?, ?, ?, ?, 'Announcements', 0, ?)
-  `)
-  for (const u of users) {
-    insertNotif.run(randomUUID(), u.id, parsed.data.title, parsed.data.body.slice(0, 120), now)
-  }
+  const users = await db.all<{ id: string }>('SELECT id FROM users WHERE id != ?', session.user.id)
+  await Promise.all(
+    users.map((u) =>
+      db.run(
+        `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+         VALUES (?, ?, ?, ?, 'Announcements', 0, ?)`,
+        randomUUID(),
+        u.id,
+        parsed.data.title,
+        parsed.data.body.slice(0, 120),
+        now,
+      ),
+    ),
+  )
 
   return NextResponse.json({ ok: true, id }, { status: 201 })
 }
@@ -49,7 +61,7 @@ export async function DELETE(request: Request) {
 
   const { searchParams } = new URL(request.url)
   const id = searchParams.get('id') ?? ''
-  const db = getDb()
-  db.prepare('DELETE FROM announcements WHERE id = ?').run(id)
+  const db = await getDb()
+  await db.run('DELETE FROM announcements WHERE id = ?', id)
   return NextResponse.json({ ok: true })
 }

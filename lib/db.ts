@@ -1,13 +1,23 @@
-import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto'
+import type { SQLInputValue } from 'node:sqlite'
+import { Pool } from 'pg'
 
 const DATA_DIR = path.join(process.cwd(), '.data')
 const DB_PATH = path.join(DATA_DIR, 'builders-club.db')
 
+export interface DbClient {
+  readonly dialect: 'postgres' | 'sqlite'
+  get<T = Record<string, unknown>>(sql: string, ...params: unknown[]): Promise<T | undefined>
+  all<T = Record<string, unknown>>(sql: string, ...params: unknown[]): Promise<T[]>
+  run(sql: string, ...params: unknown[]): Promise<{ changes: number }>
+  exec(sql: string): Promise<void>
+}
+
 type GlobalWithDb = typeof globalThis & {
-  __buildersClubDb?: DatabaseSync
+  __buildersClubDbPromise?: Promise<DbClient>
+  __buildersClubPgPool?: Pool
 }
 
 export function hashPassword(password: string): string {
@@ -25,7 +35,245 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   return timingSafeEqual(derived, storedBuf)
 }
 
-function initSchema(db: DatabaseSync) {
+function getPostgresConnectionString(): string | null {
+  const candidates = [
+    process.env.DATABASE_URL,
+    process.env.POSTGRES_URL,
+    process.env.NEON_DATABASE_URL,
+  ]
+  for (const raw of candidates) {
+    const trimmed = raw?.trim()
+    if (trimmed && /^postgres(ql)?:\/\//i.test(trimmed)) {
+      return trimmed
+    }
+  }
+  return null
+}
+
+function translateSqlForPostgres(sql: string): string {
+  let out = ''
+  let paramIdx = 1
+  let inSingleQuote = false
+
+  for (let i = 0; i < sql.length; i += 1) {
+    const ch = sql[i]
+    if (ch === "'") {
+      out += ch
+      if (inSingleQuote && sql[i + 1] === "'") {
+        out += "'"
+        i += 1
+      } else {
+        inSingleQuote = !inSingleQuote
+      }
+      continue
+    }
+
+    if (!inSingleQuote && ch === '?') {
+      out += `$${paramIdx}`
+      paramIdx += 1
+      continue
+    }
+
+    out += ch
+  }
+
+  return out
+}
+
+function normalizePgParams(params: unknown[]): unknown[] {
+  return params.map((p) => (p === undefined ? null : p))
+}
+
+function normalizeSqliteParams(params: unknown[]): SQLInputValue[] {
+  return params.map((p) => {
+    if (p === undefined || p === null) return null
+    if (typeof p === 'boolean') return p ? 1 : 0
+    if (typeof p === 'number' || typeof p === 'bigint' || typeof p === 'string') return p
+    if (p instanceof Uint8Array) return p
+    return String(p)
+  })
+}
+
+async function initPostgresSchema(pool: Pool): Promise<void> {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      email TEXT UNIQUE NOT NULL,
+      name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member',
+      club_title TEXT NOT NULL DEFAULT 'Member',
+      department TEXT NOT NULL DEFAULT 'Computer Science',
+      batch TEXT NOT NULL DEFAULT 'Batch 2026',
+      bio TEXT NOT NULL DEFAULT '',
+      github_url TEXT NOT NULL DEFAULT '',
+      linkedin_url TEXT NOT NULL DEFAULT '',
+      avatar_color TEXT NOT NULL DEFAULT 'avatar-orange',
+      avatar_id TEXT NOT NULL DEFAULT 'cloud-architect',
+      avatar_url TEXT NOT NULL DEFAULT '',
+      streak_weeks INTEGER NOT NULL DEFAULT 0,
+      active_days TEXT NOT NULL DEFAULT '[]',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS password_reset_tokens (
+      token TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at BIGINT NOT NULL,
+      used INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS activities (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL,
+      title TEXT NOT NULL,
+      detail TEXT NOT NULL,
+      due_label TEXT NOT NULL,
+      points INTEGER NOT NULL,
+      icon_name TEXT NOT NULL DEFAULT 'cloud',
+      tone TEXT NOT NULL DEFAULT 'tone-orange',
+      submission_mode TEXT NOT NULL DEFAULT 'review',
+      created_by TEXT,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS user_activities (
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      activity_id TEXT NOT NULL REFERENCES activities(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'Open',
+      submission_note TEXT NOT NULL DEFAULT '',
+      submission_url TEXT NOT NULL DEFAULT '',
+      submission_file TEXT NOT NULL DEFAULT '',
+      submission_file_name TEXT NOT NULL DEFAULT '',
+      review_feedback TEXT NOT NULL DEFAULT '',
+      reviewed_by TEXT NOT NULL DEFAULT '',
+      reviewed_at TEXT,
+      points_awarded INTEGER NOT NULL DEFAULT 0,
+      updated_at TEXT NOT NULL,
+      completed_at TEXT,
+      PRIMARY KEY (user_id, activity_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS events (
+      slug TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      timezone TEXT NOT NULL,
+      location TEXT NOT NULL,
+      registration_url TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'published',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS event_rsvps (
+      event_slug TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      status TEXT NOT NULL DEFAULT 'going',
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (event_slug, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      summary TEXT NOT NULL,
+      tags TEXT NOT NULL DEFAULT '[]',
+      repo_url TEXT NOT NULL DEFAULT '',
+      demo_url TEXT NOT NULL DEFAULT '',
+      ppt_url TEXT NOT NULL DEFAULT '',
+      doc_url TEXT NOT NULL DEFAULT '',
+      ppt_file TEXT NOT NULL DEFAULT '',
+      ppt_file_name TEXT NOT NULL DEFAULT '',
+      doc_file TEXT NOT NULL DEFAULT '',
+      doc_file_name TEXT NOT NULL DEFAULT '',
+      looking_for TEXT NOT NULL DEFAULT '',
+      collab_open INTEGER NOT NULL DEFAULT 1,
+      featured INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS project_likes (
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (project_id, user_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS member_follows (
+      follower_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      following_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (follower_id, following_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS project_collaborations (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+      requester_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      owner_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      role_wanted TEXT NOT NULL DEFAULT '',
+      message TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE (project_id, requester_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS announcements (
+      id TEXT PRIMARY KEY,
+      category TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS notifications (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      title TEXT NOT NULL,
+      message TEXT NOT NULL,
+      link_section TEXT NOT NULL DEFAULT 'Overview',
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS point_ledger (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      source TEXT NOT NULL,
+      source_id TEXT NOT NULL,
+      points INTEGER NOT NULL,
+      created_at TEXT NOT NULL,
+      UNIQUE (user_id, source, source_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS uploaded_files (
+      stored_name TEXT PRIMARY KEY,
+      original_name TEXT NOT NULL,
+      content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+      size_bytes INTEGER NOT NULL,
+      data BYTEA,
+      blob_url TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_point_ledger_user_created ON point_ledger (user_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_projects_created ON projects (featured DESC, created_at DESC);
+  `)
+}
+
+function initSqliteSchema(db: import('node:sqlite').DatabaseSync) {
   db.exec(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -91,6 +339,19 @@ function initSchema(db: DatabaseSync) {
       FOREIGN KEY (activity_id) REFERENCES activities(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS events (
+      slug TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      event_type TEXT NOT NULL,
+      event_date TEXT NOT NULL,
+      timezone TEXT NOT NULL,
+      location TEXT NOT NULL,
+      registration_url TEXT NOT NULL DEFAULT '',
+      description TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'published',
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS event_rsvps (
       event_slug TEXT NOT NULL,
       user_id TEXT NOT NULL,
@@ -114,6 +375,8 @@ function initSchema(db: DatabaseSync) {
       ppt_file_name TEXT NOT NULL DEFAULT '',
       doc_file TEXT NOT NULL DEFAULT '',
       doc_file_name TEXT NOT NULL DEFAULT '',
+      looking_for TEXT NOT NULL DEFAULT '',
+      collab_open INTEGER NOT NULL DEFAULT 1,
       featured INTEGER NOT NULL DEFAULT 0,
       created_at TEXT NOT NULL,
       FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
@@ -184,6 +447,22 @@ function initSchema(db: DatabaseSync) {
       UNIQUE (user_id, source, source_id),
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
+
+    CREATE TABLE IF NOT EXISTS uploaded_files (
+      stored_name TEXT PRIMARY KEY,
+      original_name TEXT NOT NULL,
+      content_type TEXT NOT NULL DEFAULT 'application/octet-stream',
+      size_bytes INTEGER NOT NULL,
+      data BLOB,
+      blob_url TEXT NOT NULL DEFAULT '',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
   `)
 
   const userCols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>
@@ -234,13 +513,79 @@ function initSchema(db: DatabaseSync) {
   }
 }
 
-export function getDb(): DatabaseSync {
+async function createDbClient(): Promise<DbClient> {
   const g = globalThis as GlobalWithDb
-  if (!g.__buildersClubDb) {
-    mkdirSync(DATA_DIR, { recursive: true })
-    const db = new DatabaseSync(DB_PATH)
-    initSchema(db)
-    g.__buildersClubDb = db
+  const pgUrl = getPostgresConnectionString()
+
+  if (pgUrl) {
+    const isLocalPg = /localhost|127\.0\.0\.1/.test(pgUrl) && !pgUrl.includes('sslmode=require')
+    const pool =
+      g.__buildersClubPgPool ??
+      new Pool({
+        connectionString: pgUrl,
+        max: 5,
+        ssl: isLocalPg ? undefined : { rejectUnauthorized: false },
+      })
+    g.__buildersClubPgPool = pool
+
+    await initPostgresSchema(pool)
+
+    return {
+      dialect: 'postgres',
+      async get<T = Record<string, unknown>>(sql: string, ...params: unknown[]): Promise<T | undefined> {
+        const res = await pool.query(translateSqlForPostgres(sql), normalizePgParams(params))
+        return res.rows[0] as T | undefined
+      },
+      async all<T = Record<string, unknown>>(sql: string, ...params: unknown[]): Promise<T[]> {
+        const res = await pool.query(translateSqlForPostgres(sql), normalizePgParams(params))
+        return res.rows as T[]
+      },
+      async run(sql: string, ...params: unknown[]): Promise<{ changes: number }> {
+        const res = await pool.query(translateSqlForPostgres(sql), normalizePgParams(params))
+        return { changes: res.rowCount ?? 0 }
+      },
+      async exec(sql: string): Promise<void> {
+        await pool.query(sql)
+      },
+    }
   }
-  return g.__buildersClubDb
+
+  if (process.env.VERCEL === '1') {
+    throw new Error(
+      'Missing DATABASE_URL / POSTGRES_URL environment variable. Connect Neon Postgres in Vercel Storage or add DATABASE_URL in Project Settings.',
+    )
+  }
+
+  const { DatabaseSync } = await import('node:sqlite')
+  mkdirSync(DATA_DIR, { recursive: true })
+  const sqlite = new DatabaseSync(DB_PATH)
+  initSqliteSchema(sqlite)
+
+  return {
+    dialect: 'sqlite',
+    async get<T = Record<string, unknown>>(sql: string, ...params: unknown[]): Promise<T | undefined> {
+      return sqlite.prepare(sql).get(...normalizeSqliteParams(params)) as T | undefined
+    },
+    async all<T = Record<string, unknown>>(sql: string, ...params: unknown[]): Promise<T[]> {
+      return sqlite.prepare(sql).all(...normalizeSqliteParams(params)) as T[]
+    },
+    async run(sql: string, ...params: unknown[]): Promise<{ changes: number }> {
+      const info = sqlite.prepare(sql).run(...normalizeSqliteParams(params))
+      return { changes: Number(info.changes ?? 0) }
+    },
+    async exec(sql: string): Promise<void> {
+      sqlite.exec(sql)
+    },
+  }
+}
+
+export async function getDb(): Promise<DbClient> {
+  const g = globalThis as GlobalWithDb
+  if (!g.__buildersClubDbPromise) {
+    g.__buildersClubDbPromise = createDbClient().catch((err) => {
+      g.__buildersClubDbPromise = undefined
+      throw err
+    })
+  }
+  return g.__buildersClubDbPromise
 }

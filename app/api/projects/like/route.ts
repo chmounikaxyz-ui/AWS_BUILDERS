@@ -15,17 +15,20 @@ export async function POST(request: Request) {
   const parsed = likeSchema.safeParse(body)
   if (!parsed.success) return NextResponse.json({ error: 'Invalid project ID.' }, { status: 400 })
 
-  const db = getDb()
-  const existing = db
-    .prepare('SELECT 1 FROM project_likes WHERE project_id = ? AND user_id = ?')
-    .get(parsed.data.projectId, session.user.id)
+  const db = await getDb()
+  const existing = await db.get(
+    'SELECT 1 FROM project_likes WHERE project_id = ? AND user_id = ?',
+    parsed.data.projectId,
+    session.user.id,
+  )
 
   let liked = false
   if (existing) {
-    db.prepare('DELETE FROM project_likes WHERE project_id = ? AND user_id = ?').run(parsed.data.projectId, session.user.id)
+    await db.run('DELETE FROM project_likes WHERE project_id = ? AND user_id = ?', parsed.data.projectId, session.user.id)
     liked = false
   } else {
-    db.prepare('INSERT INTO project_likes (project_id, user_id, created_at) VALUES (?, ?, ?)').run(
+    await db.run(
+      'INSERT INTO project_likes (project_id, user_id, created_at) VALUES (?, ?, ?)',
       parsed.data.projectId,
       session.user.id,
       new Date().toISOString(),
@@ -33,9 +36,10 @@ export async function POST(request: Request) {
     liked = true
   }
 
-  const countRow = db
-    .prepare('SELECT COUNT(*) AS cnt FROM project_likes WHERE project_id = ?')
-    .get(parsed.data.projectId) as { cnt: number }
+  const countRow = await db.get<{ cnt: number | string }>(
+    'SELECT COUNT(*) AS cnt FROM project_likes WHERE project_id = ?',
+    parsed.data.projectId,
+  )
 
-  return NextResponse.json({ ok: true, liked, likeCount: Number(countRow.cnt ?? 0) })
+  return NextResponse.json({ ok: true, liked, likeCount: Number(countRow?.cnt ?? 0) })
 }

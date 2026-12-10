@@ -16,6 +16,10 @@ import {
 export const SESSION_COOKIE_NAME = 'builders_club_auth'
 const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 14 // 14 days
 
+type GlobalWithSecret = typeof globalThis & {
+  __buildersClubAuthSecret?: string
+}
+
 export function isNeonAuthConfigured(): boolean {
   return Boolean(
     process.env.NEON_AUTH_BASE_URL &&
@@ -24,36 +28,78 @@ export function isNeonAuthConfigured(): boolean {
   )
 }
 
-function getLocalAuthSecret(): string {
-  const envSecret = process.env.NEON_AUTH_COOKIE_SECRET
-  if (envSecret && envSecret.length >= 32) return envSecret
+async function getLocalAuthSecret(): Promise<string> {
+  const envSecret = (process.env.NEON_AUTH_COOKIE_SECRET || process.env.AUTH_SECRET || '').trim()
+  if (envSecret.length >= 32) return envSecret
 
-  const dataDir = path.join(process.cwd(), '.data')
-  const secretPath = path.join(dataDir, '.auth-secret')
-  if (existsSync(secretPath)) {
-    const existing = readFileSync(secretPath, 'utf8').trim()
-    if (existing.length >= 32) return existing
+  const g = globalThis as GlobalWithSecret
+  if (g.__buildersClubAuthSecret && g.__buildersClubAuthSecret.length >= 32) {
+    return g.__buildersClubAuthSecret
   }
-  mkdirSync(dataDir, { recursive: true })
-  const generated = randomBytes(32).toString('hex')
-  writeFileSync(secretPath, generated, 'utf8')
-  return generated
+
+  const db = await getDb()
+  const stored = await db.get<{ value: string }>(
+    'SELECT value FROM app_settings WHERE key = ? LIMIT 1',
+    'auth_cookie_secret',
+  )
+  if (stored?.value && stored.value.length >= 32) {
+    g.__buildersClubAuthSecret = stored.value
+    return stored.value
+  }
+
+  let secret = ''
+  if (process.env.VERCEL !== '1' && db.dialect === 'sqlite') {
+    const dataDir = path.join(process.cwd(), '.data')
+    const secretPath = path.join(dataDir, '.auth-secret')
+    if (existsSync(secretPath)) {
+      const existing = readFileSync(secretPath, 'utf8').trim()
+      if (existing.length >= 32) {
+        secret = existing
+      }
+    }
+    if (!secret) {
+      mkdirSync(dataDir, { recursive: true })
+      secret = randomBytes(32).toString('hex')
+      writeFileSync(secretPath, secret, 'utf8')
+    }
+  } else {
+    secret = randomBytes(32).toString('hex')
+  }
+
+  await db.run(
+    `INSERT INTO app_settings (key, value, updated_at)
+     VALUES (?, ?, ?)
+     ON CONFLICT (key) DO NOTHING`,
+    'auth_cookie_secret',
+    secret,
+    new Date().toISOString(),
+  )
+
+  const persisted = await db.get<{ value: string }>(
+    'SELECT value FROM app_settings WHERE key = ? LIMIT 1',
+    'auth_cookie_secret',
+  )
+  const resolved = persisted?.value && persisted.value.length >= 32 ? persisted.value : secret
+  g.__buildersClubAuthSecret = resolved
+  return resolved
 }
 
-export function signSessionToken(userId: string): string {
+export async function signSessionToken(userId: string): Promise<string> {
+  const secret = await getLocalAuthSecret()
   const payload = Buffer.from(JSON.stringify({ uid: userId, exp: Date.now() + SESSION_TTL_MS }), 'utf8').toString('base64url')
-  const sig = createHmac('sha256', getLocalAuthSecret()).update(payload).digest('base64url')
+  const sig = createHmac('sha256', secret).update(payload).digest('base64url')
   return `${payload}.${sig}`
 }
 
-export function verifySessionToken(token: string | undefined): { uid: string; exp: number } | null {
+export async function verifySessionToken(token: string | undefined): Promise<{ uid: string; exp: number } | null> {
   if (!token) return null
   const parts = token.split('.')
   if (parts.length !== 2) return null
   const [payload, sig] = parts
   if (!payload || !sig) return null
 
-  const expectedSig = createHmac('sha256', getLocalAuthSecret()).update(payload).digest('base64url')
+  const secret = await getLocalAuthSecret()
+  const expectedSig = createHmac('sha256', secret).update(payload).digest('base64url')
   const a = Buffer.from(sig, 'utf8')
   const b = Buffer.from(expectedSig, 'utf8')
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null
@@ -83,7 +129,7 @@ export function normalizeClubTitle(raw: unknown, role: UserRole): ClubTitle {
   return role === 'admin' ? 'President' : 'Member'
 }
 
-export function ensureClubUser(input: {
+export async function ensureClubUser(input: {
   id?: string
   email: string
   name?: string | null
@@ -91,12 +137,13 @@ export function ensureClubUser(input: {
   batch?: string
   role?: UserRole
   clubTitle?: ClubTitle
-}): ClubUserProfile {
-  const db = getDb()
+}): Promise<ClubUserProfile> {
+  const db = await getDb()
   const normalizedEmail = input.email.trim().toLowerCase()
-  const existing = db
-    .prepare('SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE lower(email) = ?')
-    .get(normalizedEmail) as Record<string, unknown> | undefined
+  const existing = await db.get<Record<string, unknown>>(
+    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE lower(email) = ?',
+    normalizedEmail,
+  )
 
   if (existing) {
     return mapUserRow(existing)
@@ -113,15 +160,26 @@ export function ensureClubUser(input: {
   const color = palette[Math.floor(Math.random() * palette.length)]
   const now = new Date().toISOString()
 
-  db.prepare(`
-    INSERT INTO users (id, email, name, password_hash, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, 'cloud-architect', '', 0, '[]', ?)
-  `).run(userId, normalizedEmail, name, hashPassword(randomBytes(24).toString('hex')), role, clubTitle, department, batch, color, now)
+  await db.run(
+    `INSERT INTO users (id, email, name, password_hash, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, 'cloud-architect', '', 0, '[]', ?)`,
+    userId,
+    normalizedEmail,
+    name,
+    hashPassword(randomBytes(24).toString('hex')),
+    role,
+    clubTitle,
+    department,
+    batch,
+    color,
+    now,
+  )
 
-  const created = db
-    .prepare('SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?')
-    .get(userId) as Record<string, unknown>
-  return mapUserRow(created)
+  const created = await db.get<Record<string, unknown>>(
+    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
+    userId,
+  )
+  return mapUserRow(created!)
 }
 
 export function mapUserRow(row: Record<string, unknown>): ClubUserProfile {
@@ -180,7 +238,7 @@ export const auth = {
         const result = await neonAuth.getSession()
         const neonUser = result?.data?.user
         if (!neonUser?.email) return { data: null }
-        const clubUser = ensureClubUser({
+        const clubUser = await ensureClubUser({
           id: neonUser.id,
           email: neonUser.email,
           name: neonUser.name,
@@ -203,13 +261,14 @@ export const auth = {
 
     const cookieStore = await cookies()
     const raw = cookieStore.get(SESSION_COOKIE_NAME)?.value
-    const verified = verifySessionToken(raw)
+    const verified = await verifySessionToken(raw)
     if (!verified) return { data: null }
 
-    const db = getDb()
-    const row = db
-      .prepare('SELECT id, email, name, role, club_title FROM users WHERE id = ?')
-      .get(verified.uid) as { id: string; email: string; name: string; role: string; club_title: string } | undefined
+    const db = await getDb()
+    const row = await db.get<{ id: string; email: string; name: string; role: string; club_title: string }>(
+      'SELECT id, email, name, role, club_title FROM users WHERE id = ?',
+      verified.uid,
+    )
 
     if (!row) return { data: null }
 
@@ -235,9 +294,10 @@ export const auth = {
 export async function getCurrentClubUser(): Promise<ClubUserProfile | null> {
   const { data } = await auth.getSession()
   if (!data?.user) return null
-  const db = getDb()
-  const row = db
-    .prepare('SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?')
-    .get(data.user.id) as Record<string, unknown> | undefined
+  const db = await getDb()
+  const row = await db.get<Record<string, unknown>>(
+    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
+    data.user.id,
+  )
   return row ? mapUserRow(row) : null
 }

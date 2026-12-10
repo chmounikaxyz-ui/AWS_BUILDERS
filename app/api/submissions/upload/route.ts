@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth/server'
+import { getDb } from '@/lib/db'
 
-const MAX_FILE_BYTES = 20 * 1024 * 1024 // 20 MB
+const MAX_FILE_BYTES = process.env.VERCEL === '1'
+  ? 4 * 1024 * 1024 // 4 MB serverless payload limit
+  : 20 * 1024 * 1024 // 20 MB local
 
 export async function POST(request: Request) {
   const { data: session } = await auth.getSession()
@@ -20,17 +22,30 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Please select a non-empty file to upload.' }, { status: 400 })
   }
   if (file.size > MAX_FILE_BYTES) {
-    return NextResponse.json({ error: 'File must be 20 MB or smaller.' }, { status: 400 })
+    const maxMb = Math.round(MAX_FILE_BYTES / (1024 * 1024))
+    return NextResponse.json(
+      { error: `File must be ${maxMb} MB or smaller. For larger files, share a Google Drive or GitHub link.` },
+      { status: 400 },
+    )
   }
 
   const originalName = path.basename(file.name || 'submission').slice(0, 120)
   const safeBase = originalName.replace(/[^a-zA-Z0-9._-]/g, '_')
   const storedName = `${randomUUID().slice(0, 12)}-${safeBase}`
-
-  const uploadDir = path.join(process.cwd(), '.data', 'uploads')
-  await fs.mkdir(uploadDir, { recursive: true })
+  const contentType = (file.type || 'application/octet-stream').slice(0, 120)
   const buffer = Buffer.from(await file.arrayBuffer())
-  await fs.writeFile(path.join(uploadDir, storedName), buffer)
+  const db = await getDb()
+
+  await db.run(
+    `INSERT INTO uploaded_files (stored_name, original_name, content_type, size_bytes, data, blob_url, created_at)
+     VALUES (?, ?, ?, ?, ?, '', ?)`,
+    storedName,
+    originalName,
+    contentType,
+    file.size,
+    buffer,
+    new Date().toISOString(),
+  )
 
   return NextResponse.json({
     ok: true,

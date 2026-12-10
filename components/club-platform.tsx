@@ -304,7 +304,11 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
       const res = await fetch('/api/submissions/upload', { method: 'POST', body: fd })
       const payload = await res.json().catch(() => ({}))
       if (!res.ok) {
-        notify(payload.error || 'File upload failed.')
+        notify(
+          res.status === 413
+            ? 'File exceeds the 4 MB cloud upload limit. Upload a smaller file or share a Drive/GitHub link.'
+            : payload.error || 'File upload failed.',
+        )
         return
       }
       setChallengeFileInput(String(payload.storedName ?? ''))
@@ -508,7 +512,11 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
       const res = await fetch('/api/submissions/upload', { method: 'POST', body: fd })
       const payload = await res.json().catch(() => ({}))
       if (!res.ok) {
-        notify(payload.error || 'Upload failed.')
+        notify(
+          res.status === 413
+            ? 'File exceeds the 4 MB cloud upload limit. Upload a smaller file or share a Drive/GitHub link.'
+            : payload.error || 'Upload failed.',
+        )
         return
       }
       if (kind === 'ppt') {
@@ -2131,7 +2139,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
               </div>
 
               <div className="modal-field">
-                <label htmlFor="challenge-file">Upload work file (screenshot, PDF, ZIP, docs up to 10 MB)</label>
+                <label htmlFor="challenge-file">Upload work file (screenshot, PDF, ZIP, docs up to 4 MB)</label>
                 <div className="file-upload-box">
                   <label className="outline-button" style={{ cursor: 'pointer' }}>
                     <FileUp size={14} />

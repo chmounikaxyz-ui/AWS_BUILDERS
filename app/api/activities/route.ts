@@ -41,10 +41,11 @@ export async function PATCH(request: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid activity update.' }, { status: 400 })
   }
 
-  const db = getDb()
-  const activity = db
-    .prepare('SELECT id, title, points, submission_mode FROM activities WHERE id = ?')
-    .get(parsed.data.activityId) as { id: string; title: string; points: number; submission_mode: string } | undefined
+  const db = await getDb()
+  const activity = await db.get<{ id: string; title: string; points: number; submission_mode: string }>(
+    'SELECT id, title, points, submission_mode FROM activities WHERE id = ?',
+    parsed.data.activityId,
+  )
 
   if (!activity) {
     return NextResponse.json({ error: 'Activity not found.' }, { status: 404 })
@@ -75,59 +76,88 @@ export async function PATCH(request: Request) {
   }
 
   const now = new Date().toISOString()
-  const existing = db
-    .prepare('SELECT status, points_awarded FROM user_activities WHERE user_id = ? AND activity_id = ?')
-    .get(session.user.id, activity.id) as { status: string; points_awarded: number } | undefined
+  const existing = await db.get<{ status: string; points_awarded: number }>(
+    'SELECT status, points_awarded FROM user_activities WHERE user_id = ? AND activity_id = ?',
+    session.user.id,
+    activity.id,
+  )
 
   const isCompleted = parsed.data.status === 'Completed'
-  const pointsAwarded = isCompleted ? activity.points : 0
+  const pointsAwarded = isCompleted ? Number(activity.points) : 0
   const completedAt = isCompleted ? now : null
 
   if (existing) {
-    db.prepare(`
-      UPDATE user_activities
-      SET status = ?, submission_note = ?, submission_url = ?, submission_file = ?, submission_file_name = ?,
-          points_awarded = ?, updated_at = ?, completed_at = ?
-      WHERE user_id = ? AND activity_id = ?
-    `).run(parsed.data.status, note, url, file, fileName, pointsAwarded, now, completedAt, session.user.id, activity.id)
+    await db.run(
+      `UPDATE user_activities
+       SET status = ?, submission_note = ?, submission_url = ?, submission_file = ?, submission_file_name = ?,
+           points_awarded = ?, updated_at = ?, completed_at = ?
+       WHERE user_id = ? AND activity_id = ?`,
+      parsed.data.status,
+      note,
+      url,
+      file,
+      fileName,
+      pointsAwarded,
+      now,
+      completedAt,
+      session.user.id,
+      activity.id,
+    )
   } else {
-    db.prepare(`
-      INSERT INTO user_activities (
-        user_id, activity_id, status, submission_note, submission_url, submission_file, submission_file_name,
-        points_awarded, updated_at, completed_at
-      )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).run(session.user.id, activity.id, parsed.data.status, note, url, file, fileName, pointsAwarded, now, completedAt)
+    await db.run(
+      `INSERT INTO user_activities (
+         user_id, activity_id, status, submission_note, submission_url, submission_file, submission_file_name,
+         points_awarded, updated_at, completed_at
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      session.user.id,
+      activity.id,
+      parsed.data.status,
+      note,
+      url,
+      file,
+      fileName,
+      pointsAwarded,
+      now,
+      completedAt,
+    )
   }
 
   if (isCompleted) {
-    db.prepare(`
-      INSERT OR IGNORE INTO point_ledger (id, user_id, source, source_id, points, created_at)
-      VALUES (?, ?, 'activity', ?, ?, ?)
-    `).run(randomUUID(), session.user.id, activity.id, activity.points, now)
-    recordDailyStreakActivity(session.user.id)
+    await db.run(
+      `INSERT INTO point_ledger (id, user_id, source, source_id, points, created_at)
+       VALUES (?, ?, 'activity', ?, ?, ?)
+       ON CONFLICT (user_id, source, source_id) DO NOTHING`,
+      randomUUID(),
+      session.user.id,
+      activity.id,
+      Number(activity.points),
+      now,
+    )
+    await recordDailyStreakActivity(session.user.id)
   } else {
-    db.prepare(`DELETE FROM point_ledger WHERE user_id = ? AND source = 'activity' AND source_id = ?`).run(
+    await db.run(
+      `DELETE FROM point_ledger WHERE user_id = ? AND source = 'activity' AND source_id = ?`,
       session.user.id,
       activity.id,
     )
   }
 
   if (parsed.data.status === 'Submitted') {
-    const admins = db.prepare("SELECT id FROM users WHERE role = 'admin'").all() as Array<{ id: string }>
-    const insertNotif = db.prepare(`
-      INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-      VALUES (?, ?, ?, ?, 'Activities', 0, ?)
-    `)
-    for (const admin of admins) {
-      insertNotif.run(
-        randomUUID(),
-        admin.id,
-        `New submission: ${activity.title}`,
-        `${session.user.name} submitted work for review.`,
-        now,
-      )
-    }
+    const admins = await db.all<{ id: string }>("SELECT id FROM users WHERE role = 'admin'")
+    await Promise.all(
+      admins.map((admin) =>
+        db.run(
+          `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+           VALUES (?, ?, ?, ?, 'Activities', 0, ?)`,
+          randomUUID(),
+          admin.id,
+          `New submission: ${activity.title}`,
+          `${session.user.name} submitted work for review.`,
+          now,
+        ),
+      ),
+    )
   }
 
   return NextResponse.json({ ok: true, status: parsed.data.status, pointsAwarded })
@@ -144,14 +174,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid challenge payload.' }, { status: 400 })
   }
 
-  const db = getDb()
+  const db = await getDb()
   const id = `act-${randomUUID().slice(0, 8)}`
   const now = new Date().toISOString()
 
-  db.prepare(`
-    INSERT INTO activities (id, category, title, detail, due_label, points, icon_name, tone, submission_mode, created_by, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run(
+  await db.run(
+    `INSERT INTO activities (id, category, title, detail, due_label, points, icon_name, tone, submission_mode, created_by, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id,
     parsed.data.category.toUpperCase(),
     parsed.data.title,
@@ -165,20 +194,20 @@ export async function POST(request: Request) {
     now,
   )
 
-  const members = db.prepare("SELECT id FROM users WHERE role != 'admin'").all() as Array<{ id: string }>
-  const insertNotif = db.prepare(`
-    INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-    VALUES (?, ?, ?, ?, 'Activities', 0, ?)
-  `)
-  for (const member of members) {
-    insertNotif.run(
-      randomUUID(),
-      member.id,
-      `New challenge: ${parsed.data.title}`,
-      `${parsed.data.dueLabel} · Earn +${parsed.data.points} pts.`,
-      now,
-    )
-  }
+  const members = await db.all<{ id: string }>("SELECT id FROM users WHERE role != 'admin'")
+  await Promise.all(
+    members.map((member) =>
+      db.run(
+        `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+         VALUES (?, ?, ?, ?, 'Activities', 0, ?)`,
+        randomUUID(),
+        member.id,
+        `New challenge: ${parsed.data.title}`,
+        `${parsed.data.dueLabel} · Earn +${parsed.data.points} pts.`,
+        now,
+      ),
+    ),
+  )
 
   return NextResponse.json({ ok: true, id }, { status: 201 })
 }
@@ -192,9 +221,9 @@ export async function DELETE(request: Request) {
   const id = searchParams.get('id') ?? ''
   if (!id) return NextResponse.json({ error: 'Missing activity ID.' }, { status: 400 })
 
-  const db = getDb()
-  db.prepare(`DELETE FROM point_ledger WHERE source = 'activity' AND source_id = ?`).run(id)
-  const res = db.prepare('DELETE FROM activities WHERE id = ?').run(id)
+  const db = await getDb()
+  await db.run(`DELETE FROM point_ledger WHERE source = 'activity' AND source_id = ?`, id)
+  const res = await db.run('DELETE FROM activities WHERE id = ?', id)
   if (res.changes === 0) return NextResponse.json({ error: 'Activity not found.' }, { status: 404 })
 
   return NextResponse.json({ ok: true })

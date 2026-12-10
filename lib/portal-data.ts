@@ -34,13 +34,15 @@ function periodCutoffIso(period: LeaderboardPeriod): string | null {
 }
 
 export async function getPublicEventsWithCounts(): Promise<PortalEventItem[]> {
-  const db = getDb()
-  const cmsEvents = await getUpcomingActivities()
-  const rows = db
-    .prepare('SELECT event_slug, COUNT(*) AS cnt FROM event_rsvps GROUP BY event_slug')
-    .all() as Array<{ event_slug: string; cnt: number }>
+  const db = await getDb()
+  const [cmsEvents, rows] = await Promise.all([
+    getUpcomingActivities(),
+    db.all<{ event_slug: string; cnt: number | string }>(
+      'SELECT event_slug, COUNT(*) AS cnt FROM event_rsvps GROUP BY event_slug',
+    ),
+  ])
 
-  const countMap = new Map(rows.map((r) => [r.event_slug, Number(r.cnt)]))
+  const countMap = new Map(rows.map((r) => [r.event_slug, Number(r.cnt ?? 0)]))
   return cmsEvents.map((ev) => ({
     ...ev,
     rsvpCount: countMap.get(ev.slug) ?? 0,
@@ -48,10 +50,10 @@ export async function getPublicEventsWithCounts(): Promise<PortalEventItem[]> {
   }))
 }
 
-export function getPublicProjects(): ClubProject[] {
-  const db = getDb()
-  const rows = db
-    .prepare(`
+export async function getPublicProjects(): Promise<ClubProject[]> {
+  const db = await getDb()
+  const [rows, acceptedRows] = await Promise.all([
+    db.all<Record<string, unknown>>(`
       SELECT
         p.id, p.author_id, p.title, p.summary, p.tags, p.repo_url, p.demo_url,
         p.ppt_url, p.doc_url, p.ppt_file, p.ppt_file_name, p.doc_file, p.doc_file_name,
@@ -62,11 +64,8 @@ export function getPublicProjects(): ClubProject[] {
       FROM projects p
       JOIN users u ON u.id = p.author_id
       ORDER BY p.featured DESC, p.created_at DESC
-    `)
-    .all() as Array<Record<string, unknown>>
-
-  const acceptedRows = db
-    .prepare(`
+    `),
+    db.all<Record<string, unknown>>(`
       SELECT
         pc.project_id, pc.role_wanted,
         u.id AS user_id, u.name, u.avatar_color, u.avatar_id, u.avatar_url
@@ -74,8 +73,8 @@ export function getPublicProjects(): ClubProject[] {
       JOIN users u ON u.id = pc.requester_id
       WHERE pc.status = 'accepted'
       ORDER BY pc.updated_at ASC
-    `)
-    .all() as Array<Record<string, unknown>>
+    `),
+  ])
 
   const collabMap = new Map<string, ProjectCollaboratorSummary[]>()
   for (const r of acceptedRows) {
@@ -135,26 +134,25 @@ export function getPublicProjects(): ClubProject[] {
 }
 
 export async function getPortalData(userId: string, period: LeaderboardPeriod = 'This week'): Promise<PortalDataPayload | null> {
-  const db = getDb()
-  const userRow = db
-    .prepare('SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?')
-    .get(userId) as Record<string, unknown> | undefined
+  const db = await getDb()
+  const userRow = await db.get<Record<string, unknown>>(
+    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
+    userId,
+  )
 
   if (!userRow) return null
   const user = mapUserRow(userRow)
 
-  // Activities + user progress
-  const activityRows = db
-    .prepare(`
-      SELECT
-        a.id, a.category, a.title, a.detail, a.due_label, a.points, a.icon_name, a.tone, a.submission_mode,
-        ua.status AS user_status, ua.submission_note, ua.submission_url,
-        ua.submission_file, ua.submission_file_name, ua.review_feedback, ua.completed_at
-      FROM activities a
-      LEFT JOIN user_activities ua ON ua.activity_id = a.id AND ua.user_id = ?
-      ORDER BY a.created_at ASC
-    `)
-    .all(userId) as Array<Record<string, unknown>>
+  const activityRows = await db.all<Record<string, unknown>>(
+    `SELECT
+       a.id, a.category, a.title, a.detail, a.due_label, a.points, a.icon_name, a.tone, a.submission_mode,
+       ua.status AS user_status, ua.submission_note, ua.submission_url,
+       ua.submission_file, ua.submission_file_name, ua.review_feedback, ua.completed_at
+     FROM activities a
+     LEFT JOIN user_activities ua ON ua.activity_id = a.id AND ua.user_id = ?
+     ORDER BY a.created_at ASC`,
+    userId,
+  )
 
   const normalizeStatus = (raw: unknown): ActivityStatus => {
     const val = String(raw ?? 'Open')
@@ -192,24 +190,21 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     }
   })
 
-  // Admin review queue: all member submissions
   let submissions: ActivitySubmissionItem[] = []
   if (user.role === 'admin') {
-    const subRows = db
-      .prepare(`
-        SELECT
-          ua.user_id, ua.activity_id, ua.status, ua.submission_note, ua.submission_url,
-          ua.submission_file, ua.submission_file_name, ua.review_feedback, ua.updated_at,
-          u.name AS user_name, u.email AS user_email, u.department AS user_dept,
-          u.avatar_color AS user_color, u.avatar_id AS user_avatar_id, u.avatar_url AS user_avatar_url,
-          a.title AS activity_title, a.points AS activity_points
-        FROM user_activities ua
-        JOIN users u ON u.id = ua.user_id
-        JOIN activities a ON a.id = ua.activity_id
-        WHERE ua.status IN ('Submitted', 'Completed', 'Needs revision')
-        ORDER BY CASE ua.status WHEN 'Submitted' THEN 0 WHEN 'Needs revision' THEN 1 ELSE 2 END, ua.updated_at DESC
-      `)
-      .all() as Array<Record<string, unknown>>
+    const subRows = await db.all<Record<string, unknown>>(`
+      SELECT
+        ua.user_id, ua.activity_id, ua.status, ua.submission_note, ua.submission_url,
+        ua.submission_file, ua.submission_file_name, ua.review_feedback, ua.updated_at,
+        u.name AS user_name, u.email AS user_email, u.department AS user_dept,
+        u.avatar_color AS user_color, u.avatar_id AS user_avatar_id, u.avatar_url AS user_avatar_url,
+        a.title AS activity_title, a.points AS activity_points
+      FROM user_activities ua
+      JOIN users u ON u.id = ua.user_id
+      JOIN activities a ON a.id = ua.activity_id
+      WHERE ua.status IN ('Submitted', 'Completed', 'Needs revision')
+      ORDER BY CASE ua.status WHEN 'Submitted' THEN 0 WHEN 'Needs revision' THEN 1 ELSE 2 END, ua.updated_at DESC
+    `)
 
     submissions = subRows.map((row) => {
       const userName = String(row.user_name ?? 'Member')
@@ -236,16 +231,26 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     })
   }
 
-  // Events + RSVPs
-  const cmsEvents = await getUpcomingActivities()
-  const rsvpCounts = db
-    .prepare('SELECT event_slug, COUNT(*) AS cnt FROM event_rsvps GROUP BY event_slug')
-    .all() as Array<{ event_slug: string; cnt: number }>
-  const myRsvps = db
-    .prepare('SELECT event_slug FROM event_rsvps WHERE user_id = ?')
-    .all(userId) as Array<{ event_slug: string }>
+  const [cmsEvents, rsvpCounts, myRsvps, myLikesRows, publicProjects, allFollowRows] = await Promise.all([
+    getUpcomingActivities(),
+    db.all<{ event_slug: string; cnt: number | string }>(
+      'SELECT event_slug, COUNT(*) AS cnt FROM event_rsvps GROUP BY event_slug',
+    ),
+    db.all<{ event_slug: string }>(
+      'SELECT event_slug FROM event_rsvps WHERE user_id = ?',
+      userId,
+    ),
+    db.all<{ project_id: string }>(
+      'SELECT project_id FROM project_likes WHERE user_id = ?',
+      userId,
+    ),
+    getPublicProjects(),
+    db.all<{ follower_id: string; following_id: string }>(
+      'SELECT follower_id, following_id FROM member_follows',
+    ),
+  ])
 
-  const rsvpCountMap = new Map(rsvpCounts.map((r) => [r.event_slug, Number(r.cnt)]))
+  const rsvpCountMap = new Map(rsvpCounts.map((r) => [r.event_slug, Number(r.cnt ?? 0)]))
   const myRsvpSet = new Set(myRsvps.map((r) => r.event_slug))
 
   const events: PortalEventItem[] = cmsEvents.map((ev) => ({
@@ -254,21 +259,12 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     isGoing: myRsvpSet.has(ev.slug),
   }))
 
-  // Projects + likes + tagged teammates
-  const myLikesRows = db
-    .prepare('SELECT project_id FROM project_likes WHERE user_id = ?')
-    .all(userId) as Array<{ project_id: string }>
   const myLikeSet = new Set(myLikesRows.map((l) => l.project_id))
-
-  const projects = getPublicProjects().map((p) => ({
+  const projects = publicProjects.map((p) => ({
     ...p,
     likedByMe: myLikeSet.has(p.id),
   }))
 
-  // Social graph: follows & project counts per member
-  const allFollowRows = db
-    .prepare('SELECT follower_id, following_id FROM member_follows')
-    .all() as Array<{ follower_id: string; following_id: string }>
   const followerCountMap = new Map<string, number>()
   const followingCountMap = new Map<string, number>()
   const myFollowingSet = new Set<string>()
@@ -288,35 +284,66 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     }
   }
 
-  // Leaderboard & members
   const cutoff = periodCutoffIso(period)
-  const leaderboardRows = (cutoff
-    ? db.prepare(`
-        SELECT
-          u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title,
-          COALESCE(SUM(CASE WHEN pl.created_at >= ? THEN pl.points ELSE 0 END), 0) AS period_points,
-          COALESCE(SUM(pl.points), 0) AS all_points
-        FROM users u
-        LEFT JOIN point_ledger pl ON pl.user_id = u.id
-        GROUP BY u.id
-        ORDER BY period_points DESC, all_points DESC, u.created_at ASC
-      `).all(cutoff)
-    : db.prepare(`
-        SELECT
-          u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title,
-          COALESCE(SUM(pl.points), 0) AS period_points,
-          COALESCE(SUM(pl.points), 0) AS all_points
-        FROM users u
-        LEFT JOIN point_ledger pl ON pl.user_id = u.id
-        GROUP BY u.id
-        ORDER BY period_points DESC, u.created_at ASC
-      `).all()) as Array<Record<string, unknown>>
-
   const recentWeekCutoff = new Date(Date.now() - 7 * 86_400_000).toISOString()
-  const weeklyActivityRows = db
-    .prepare('SELECT user_id, COALESCE(SUM(points), 0) AS pts FROM point_ledger WHERE created_at >= ? GROUP BY user_id')
-    .all(recentWeekCutoff) as Array<{ user_id: string; pts: number }>
-  const weeklyPtsMap = new Map(weeklyActivityRows.map((r) => [r.user_id, Number(r.pts)]))
+
+  const [
+    leaderboardRows,
+    weeklyActivityRows,
+    announcementRows,
+    notifRows,
+    totalRsvpsRow,
+    totalCompletedRow,
+    ledgerDates,
+    rsvpDates,
+  ] = await Promise.all([
+    cutoff
+      ? db.all<Record<string, unknown>>(
+          `SELECT
+             u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at,
+             COALESCE(SUM(CASE WHEN pl.created_at >= ? THEN pl.points ELSE 0 END), 0) AS period_points,
+             COALESCE(SUM(pl.points), 0) AS all_points
+           FROM users u
+           LEFT JOIN point_ledger pl ON pl.user_id = u.id
+           GROUP BY u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at
+           ORDER BY period_points DESC, all_points DESC, u.created_at ASC`,
+          cutoff,
+        )
+      : db.all<Record<string, unknown>>(
+          `SELECT
+             u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at,
+             COALESCE(SUM(pl.points), 0) AS period_points,
+             COALESCE(SUM(pl.points), 0) AS all_points
+           FROM users u
+           LEFT JOIN point_ledger pl ON pl.user_id = u.id
+           GROUP BY u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at
+           ORDER BY period_points DESC, u.created_at ASC`,
+        ),
+    db.all<{ user_id: string; pts: number | string }>(
+      'SELECT user_id, COALESCE(SUM(points), 0) AS pts FROM point_ledger WHERE created_at >= ? GROUP BY user_id',
+      recentWeekCutoff,
+    ),
+    db.all<Record<string, unknown>>(`
+      SELECT a.id, a.category, a.title, a.body, a.created_at, u.name AS author_name
+      FROM announcements a
+      JOIN users u ON u.id = a.author_id
+      ORDER BY a.created_at DESC
+    `),
+    db.all<Record<string, unknown>>(
+      `SELECT id, title, message, link_section, is_read, created_at
+       FROM notifications
+       WHERE user_id = ?
+       ORDER BY created_at DESC
+       LIMIT 25`,
+      userId,
+    ),
+    db.get<{ cnt: number | string }>('SELECT COUNT(*) AS cnt FROM event_rsvps'),
+    db.get<{ cnt: number | string }>("SELECT COUNT(*) AS cnt FROM user_activities WHERE status = 'Completed'"),
+    db.all<{ created_at: string }>('SELECT created_at FROM point_ledger'),
+    db.all<{ created_at: string }>('SELECT created_at FROM event_rsvps'),
+  ])
+
+  const weeklyPtsMap = new Map(weeklyActivityRows.map((r) => [r.user_id, Number(r.pts ?? 0)]))
 
   const leaderboard: LeaderboardEntry[] = leaderboardRows
     .filter((row) => row.role !== 'admin')
@@ -380,16 +407,6 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
   const totalEvents = events.length
   const attendanceRate = totalEvents > 0 ? Math.round((attendedEvents / totalEvents) * 100) : 0
 
-  // Announcements
-  const announcementRows = db
-    .prepare(`
-      SELECT a.id, a.category, a.title, a.body, a.created_at, u.name AS author_name
-      FROM announcements a
-      JOIN users u ON u.id = a.author_id
-      ORDER BY a.created_at DESC
-    `)
-    .all() as Array<Record<string, unknown>>
-
   const announcements: ClubAnnouncement[] = announcementRows.map((r) => ({
     id: String(r.id),
     category: String(r.category),
@@ -398,17 +415,6 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     authorName: String(r.author_name ?? 'Club Lead'),
     createdAt: String(r.created_at),
   }))
-
-  // Notifications
-  const notifRows = db
-    .prepare(`
-      SELECT id, title, message, link_section, is_read, created_at
-      FROM notifications
-      WHERE user_id = ?
-      ORDER BY created_at DESC
-      LIMIT 25
-    `)
-    .all(userId) as Array<Record<string, unknown>>
 
   const notifications: ClubNotification[] = notifRows.map((r) => ({
     id: String(r.id),
@@ -419,15 +425,9 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     createdAt: String(r.created_at),
   }))
 
-  // Analytics computed from real DB rows
-  const totalRsvpsRow = db.prepare('SELECT COUNT(*) AS cnt FROM event_rsvps').get() as { cnt: number }
-  const totalCompletedRow = db
-    .prepare("SELECT COUNT(*) AS cnt FROM user_activities WHERE status = 'Completed'")
-    .get() as { cnt: number }
   const totalPossibleCompletions = Math.max(1, members.length * Math.max(1, activities.length))
-  const activityCompletionRate = Math.min(100, Math.round((Number(totalCompletedRow.cnt) / totalPossibleCompletions) * 100))
+  const activityCompletionRate = Math.min(100, Math.round((Number(totalCompletedRow?.cnt ?? 0) / totalPossibleCompletions) * 100))
 
-  // Build 5-month participation trend ending in current month
   const now = new Date()
   const monthBuckets: Array<{ key: string; label: string; count: number }> = []
   for (let offset = 4; offset >= 0; offset -= 1) {
@@ -437,13 +437,11 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     monthBuckets.push({ key, label, count: 0 })
   }
 
-  const ledgerDates = db.prepare('SELECT created_at FROM point_ledger').all() as Array<{ created_at: string }>
   for (const row of ledgerDates) {
     const key = row.created_at.slice(0, 7)
     const bucket = monthBuckets.find((b) => b.key === key)
     if (bucket) bucket.count += 1
   }
-  const rsvpDates = db.prepare('SELECT created_at FROM event_rsvps').all() as Array<{ created_at: string }>
   for (const row of rsvpDates) {
     const key = row.created_at.slice(0, 7)
     const bucket = monthBuckets.find((b) => b.key === key)
@@ -484,7 +482,7 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
       eventsHosted: events.length,
       projectsShared: projects.length,
       activityCompletionRate,
-      totalRsvps: Number(totalRsvpsRow.cnt ?? 0),
+      totalRsvps: Number(totalRsvpsRow?.cnt ?? 0),
       monthlyParticipation,
     },
   }

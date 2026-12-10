@@ -23,20 +23,21 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'You cannot follow yourself.' }, { status: 400 })
   }
 
-  const db = getDb()
-  const targetUser = db.prepare('SELECT id, name FROM users WHERE id = ?').get(targetId) as
-    | { id: string; name: string }
-    | undefined
+  const db = await getDb()
+  const targetUser = await db.get<{ id: string; name: string }>('SELECT id, name FROM users WHERE id = ?', targetId)
   if (!targetUser) {
     return NextResponse.json({ error: 'Member not found.' }, { status: 404 })
   }
 
-  const existing = db
-    .prepare('SELECT 1 FROM member_follows WHERE follower_id = ? AND following_id = ?')
-    .get(session.user.id, targetId)
+  const existing = await db.get(
+    'SELECT 1 FROM member_follows WHERE follower_id = ? AND following_id = ?',
+    session.user.id,
+    targetId,
+  )
 
   if (existing) {
-    db.prepare('DELETE FROM member_follows WHERE follower_id = ? AND following_id = ?').run(
+    await db.run(
+      'DELETE FROM member_follows WHERE follower_id = ? AND following_id = ?',
       session.user.id,
       targetId,
     )
@@ -44,16 +45,16 @@ export async function POST(request: Request) {
   }
 
   const now = new Date().toISOString()
-  db.prepare('INSERT INTO member_follows (follower_id, following_id, created_at) VALUES (?, ?, ?)').run(
+  await db.run(
+    'INSERT INTO member_follows (follower_id, following_id, created_at) VALUES (?, ?, ?)',
     session.user.id,
     targetId,
     now,
   )
 
-  db.prepare(`
-    INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
-    VALUES (?, ?, ?, ?, 'Members', 0, ?)
-  `).run(
+  await db.run(
+    `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+     VALUES (?, ?, ?, ?, 'Members', 0, ?)`,
     `notif-${randomUUID().slice(0, 8)}`,
     targetId,
     'New follower',

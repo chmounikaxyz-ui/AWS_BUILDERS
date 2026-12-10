@@ -32,10 +32,11 @@ export async function GET(_request: Request, context: RouteContext) {
     return NextResponse.json({ error: 'Invalid file name.' }, { status: 400 })
   }
 
-  const db = getDb()
-  const record = db
-    .prepare('SELECT user_id, submission_file_name FROM user_activities WHERE submission_file = ? LIMIT 1')
-    .get(safeName) as { user_id: string; submission_file_name: string } | undefined
+  const db = await getDb()
+  const record = await db.get<{ user_id: string; submission_file_name: string }>(
+    'SELECT user_id, submission_file_name FROM user_activities WHERE submission_file = ? LIMIT 1',
+    safeName,
+  )
 
   if (session.user.role !== 'admin') {
     if (!record || record.user_id !== session.user.id) {
@@ -43,24 +44,33 @@ export async function GET(_request: Request, context: RouteContext) {
     }
   }
 
-  const filePath = path.join(process.cwd(), '.data', 'uploads', safeName)
-  try {
-    const data = await fs.readFile(filePath)
-    const ext = path.extname(safeName).toLowerCase()
-    const contentType = MIME_MAP[ext] || 'application/octet-stream'
-    const displayName = (record?.submission_file_name || safeName).replace(/["\r\n]/g, '')
-    const inlineTypes = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf', '.txt', '.md']
-    const disposition = inlineTypes.includes(ext) ? 'inline' : 'attachment'
+  const storedFile = await db.get<{ data: Uint8Array | null; content_type: string; original_name: string }>(
+    'SELECT data, content_type, original_name FROM uploaded_files WHERE stored_name = ? LIMIT 1',
+    safeName,
+  )
 
-    return new NextResponse(data, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Content-Disposition': `${disposition}; filename="${displayName}"`,
-        'X-Content-Type-Options': 'nosniff',
-      },
-    })
-  } catch {
+  let fileBytes: Uint8Array | null = storedFile?.data ?? null
+  if (!fileBytes && process.env.VERCEL !== '1') {
+    const filePath = path.join(process.cwd(), '.data', 'uploads', safeName)
+    fileBytes = await fs.readFile(filePath).catch(() => null)
+  }
+
+  if (!fileBytes) {
     return NextResponse.json({ error: 'File not found.' }, { status: 404 })
   }
+
+  const ext = path.extname(safeName).toLowerCase()
+  const contentType = MIME_MAP[ext] || storedFile?.content_type || 'application/octet-stream'
+  const displayName = (record?.submission_file_name || storedFile?.original_name || safeName).replace(/["\r\n]/g, '')
+  const inlineTypes = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.pdf', '.txt', '.md']
+  const disposition = inlineTypes.includes(ext) ? 'inline' : 'attachment'
+
+  return new NextResponse(Buffer.from(fileBytes), {
+    status: 200,
+    headers: {
+      'Content-Type': contentType,
+      'Content-Disposition': `${disposition}; filename="${displayName}"`,
+      'X-Content-Type-Options': 'nosniff',
+    },
+  })
 }

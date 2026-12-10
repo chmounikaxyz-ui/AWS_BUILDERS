@@ -1,10 +1,11 @@
 import { getDb } from '@/lib/db'
 
-export function recordDailyStreakActivity(userId: string) {
-  const db = getDb()
-  const row = db
-    .prepare('SELECT streak_weeks, active_days FROM users WHERE id = ?')
-    .get(userId) as { streak_weeks: number; active_days: string } | undefined
+export async function recordDailyStreakActivity(userId: string) {
+  const db = await getDb()
+  const row = await db.get<{ streak_weeks: number; active_days: string }>(
+    'SELECT streak_weeks, active_days FROM users WHERE id = ?',
+    userId,
+  )
   if (!row) return
 
   const weekdayLetters = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
@@ -19,8 +20,9 @@ export function recordDailyStreakActivity(userId: string) {
   if (!activeDays.includes(todayLetter)) {
     activeDays.push(todayLetter)
   }
-  const nextWeeks = activeDays.length >= 4 ? Math.max(row.streak_weeks, 2) : Math.max(row.streak_weeks, 1)
-  db.prepare('UPDATE users SET active_days = ?, streak_weeks = ? WHERE id = ?').run(
+  const nextWeeks = activeDays.length >= 4 ? Math.max(Number(row.streak_weeks ?? 0), 2) : Math.max(Number(row.streak_weeks ?? 0), 1)
+  await db.run(
+    'UPDATE users SET active_days = ?, streak_weeks = ? WHERE id = ?',
     JSON.stringify(activeDays),
     nextWeeks,
     userId,
