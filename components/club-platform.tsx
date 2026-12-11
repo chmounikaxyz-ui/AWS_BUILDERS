@@ -1749,7 +1749,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                           </span>
                           <h3>{item.title}</h3>
                           <p className="activity-description">{item.detail}</p>
-                          {!isAdmin && item.reviewFeedback && (
+                          {!isAdmin && item.reviewFeedback && item.reviewFeedback !== 'Approved by Club Lead.' && (
                             <p className="review-feedback-inline">
                               <strong>Admin feedback:</strong> {item.reviewFeedback}
                             </p>
@@ -2474,7 +2474,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                                 <Check size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: '5px' }} />
                                 Points assigned (+{awardedPts} pts) by {sub.reviewedByName || 'Club Lead'}
                               </span>
-                              {sub.reviewFeedback && (
+                              {sub.reviewFeedback && sub.reviewFeedback !== 'Approved by Club Lead.' && (
                                 <span style={{ fontWeight: 500, color: '#047857', fontSize: '11.5px' }}>Note: {sub.reviewFeedback}</span>
                               )}
                             </div>

@@ -116,7 +116,7 @@ export async function POST(request: Request) {
            updated_at = ?
        WHERE user_id = ? AND activity_id = ?`,
       awardedPoints,
-      feedback || 'Approved by Club Lead.',
+      feedback,
       session.user.id,
       now,
       now,
