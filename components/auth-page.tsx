@@ -46,7 +46,7 @@ export default function AuthPage({ mode, token }: AuthPageProps) {
               ? 'Choose a new password for your Builders Club account.'
               : isSignUp
                 ? 'Create your account to join the member space and keep building.'
-                : 'Sign in to continue to your Builders Club member space.'}</p>
+                : 'Sign in with your email and password to access your club workspace.'}</p>
           {isPasswordReset
             ? <PasswordResetForm mode={isForgotPassword ? 'request' : 'reset'} token={token} />
             : <AuthForm mode={mode as 'sign-in' | 'sign-up'} />}

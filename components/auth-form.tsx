@@ -16,7 +16,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
   const [accountType, setAccountType] = useState<UserRole>('member')
-  const [leadTitle, setLeadTitle] = useState<string>(mode === 'sign-in' ? 'Any' : CLUB_LEAD_TITLES[0])
+  const [leadTitle, setLeadTitle] = useState<string>(CLUB_LEAD_TITLES[0])
   const [adminCode, setAdminCode] = useState('')
   const isSignUp = mode === 'sign-up'
 
@@ -24,7 +24,7 @@ export default function AuthForm({ mode }: AuthFormProps) {
     setError('')
     setAccountType(nextRole)
     if (nextRole === 'admin') {
-      setLeadTitle(isSignUp ? CLUB_LEAD_TITLES[0] : 'Any')
+      setLeadTitle(CLUB_LEAD_TITLES[0])
     }
   }
 
@@ -34,8 +34,8 @@ export default function AuthForm({ mode }: AuthFormProps) {
     try {
       const result = await authClient.signIn.google({
         mode,
-        accountType,
-        clubTitle: accountType === 'admin' ? leadTitle : undefined,
+        accountType: isSignUp ? accountType : undefined,
+        clubTitle: isSignUp && accountType === 'admin' ? leadTitle : undefined,
         adminCode: isSignUp && accountType === 'admin' ? adminCode : undefined,
       })
       if (result.error) {
@@ -93,8 +93,6 @@ export default function AuthForm({ mode }: AuthFormProps) {
         const result = await authClient.signIn.email({
           email,
           password,
-          loginAs: accountType,
-          clubTitle: accountType === 'admin' ? leadTitle : undefined,
         })
         if (result.error) {
           setError(result.error.message || 'We could not sign you in with those details. Please try again.')
@@ -115,59 +113,60 @@ export default function AuthForm({ mode }: AuthFormProps) {
 
   return (
     <form className="auth-form" onSubmit={handleSubmit} aria-busy={pending}>
-      <div className="auth-role-tabs" role="tablist" aria-label="Account role">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={accountType === 'member'}
-          className={`auth-role-tab ${accountType === 'member' ? 'auth-role-tab-active' : ''}`}
-          onClick={() => switchRoleTab('member')}
-        >
-          <Users size={14} />
-          <span>Member</span>
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={accountType === 'admin'}
-          className={`auth-role-tab ${accountType === 'admin' ? 'auth-role-tab-active' : ''}`}
-          onClick={() => switchRoleTab('admin')}
-        >
-          <Shield size={14} />
-          <span>Admin / Club Lead</span>
-        </button>
-      </div>
-
-      {accountType === 'admin' && (
-        <div className={isSignUp ? 'modal-row-2' : ''}>
-          <div className="auth-field">
-            <label htmlFor="auth-lead-title">Leadership position</label>
-            <select
-              id="auth-lead-title"
-              className="auth-select"
-              value={leadTitle}
-              onChange={(e) => setLeadTitle(e.target.value)}
+      {isSignUp && (
+        <>
+          <div className="auth-role-tabs" role="tablist" aria-label="Account role">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={accountType === 'member'}
+              className={`auth-role-tab ${accountType === 'member' ? 'auth-role-tab-active' : ''}`}
+              onClick={() => switchRoleTab('member')}
             >
-              {!isSignUp && <option value="Any">Any Leadership Role</option>}
-              {CLUB_LEAD_TITLES.map((title) => (
-                <option key={title} value={title}>{title}</option>
-              ))}
-            </select>
+              <Users size={14} />
+              <span>Member</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={accountType === 'admin'}
+              className={`auth-role-tab ${accountType === 'admin' ? 'auth-role-tab-active' : ''}`}
+              onClick={() => switchRoleTab('admin')}
+            >
+              <Shield size={14} />
+              <span>Admin / Club Lead</span>
+            </button>
           </div>
-          {isSignUp && (
-            <div className="auth-field">
-              <label htmlFor="auth-admin-code">Admin invite code</label>
-              <input
-                id="auth-admin-code"
-                type="password"
-                placeholder="Club lead passcode"
-                value={adminCode}
-                onChange={(e) => setAdminCode(e.target.value)}
-                required
-              />
+
+          {accountType === 'admin' && (
+            <div className="modal-row-2">
+              <div className="auth-field">
+                <label htmlFor="auth-lead-title">Leadership position</label>
+                <select
+                  id="auth-lead-title"
+                  className="auth-select"
+                  value={leadTitle}
+                  onChange={(e) => setLeadTitle(e.target.value)}
+                >
+                  {CLUB_LEAD_TITLES.map((title) => (
+                    <option key={title} value={title}>{title}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="auth-field">
+                <label htmlFor="auth-admin-code">Admin invite code</label>
+                <input
+                  id="auth-admin-code"
+                  type="password"
+                  placeholder="Club lead passcode"
+                  value={adminCode}
+                  onChange={(e) => setAdminCode(e.target.value)}
+                  required
+                />
+              </div>
             </div>
           )}
-        </div>
+        </>
       )}
 
       {isSignUp && (
@@ -222,9 +221,9 @@ export default function AuthForm({ mode }: AuthFormProps) {
         <span>
           {pending
             ? (isSignUp ? 'Creating account…' : 'Signing in…')
-            : accountType === 'admin'
-              ? (isSignUp ? `Create ${leadTitle} account` : 'Sign in as Admin Lead')
-              : (isSignUp ? 'Create Member account' : 'Sign in as Member')}
+            : isSignUp
+              ? (accountType === 'admin' ? `Create ${leadTitle} account` : 'Create Member account')
+              : 'Sign in'}
         </span>
         {!pending && <ArrowRight size={16} aria-hidden="true" />}
       </button>
