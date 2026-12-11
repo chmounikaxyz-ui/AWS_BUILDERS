@@ -432,7 +432,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   async function handleReviewSubmission(
     userId: string,
     activityId: string,
-    decision: 'approve' | 'revision',
+    decision: 'approve' | 'revision' | 'revoke',
     title: string,
     defaultPoints: number,
   ) {
@@ -466,7 +466,9 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
       notify(
         decision === 'approve'
           ? `Approved "${title}" (+${payload.pointsAwarded ?? parsedPts} pts) as ${payload.reviewedByName || displayName}!`
-          : `Requested revision on "${title}".`,
+          : decision === 'revoke'
+            ? `Removed assigned points on "${title}".`
+            : `Requested revision on "${title}".`,
       )
     } finally {
       setBusyAction(null)
@@ -2467,13 +2469,24 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
 
                         {isApproved ? (
                           <div className="submission-locked-note">
-                            <span>
-                              <Check size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: '5px' }} />
-                              Points assigned (+{awardedPts} pts) by {sub.reviewedByName || 'Club Lead'}
-                            </span>
-                            {sub.reviewFeedback && (
-                              <span style={{ fontWeight: 500, color: '#047857' }}>Note: {sub.reviewFeedback}</span>
-                            )}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                              <span>
+                                <Check size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: '5px' }} />
+                                Points assigned (+{awardedPts} pts) by {sub.reviewedByName || 'Club Lead'}
+                              </span>
+                              {sub.reviewFeedback && (
+                                <span style={{ fontWeight: 500, color: '#047857', fontSize: '11.5px' }}>Note: {sub.reviewFeedback}</span>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              className="danger-button-outline"
+                              style={{ padding: '6px 10px', fontSize: '11.5px' }}
+                              disabled={busyAction === `review-${key}`}
+                              onClick={() => handleReviewSubmission(sub.userId, sub.activityId, 'revoke', sub.activityTitle, sub.activityPoints)}
+                            >
+                              <Trash2 size={12} /> Remove points
+                            </button>
                           </div>
                         ) : (
                           <>

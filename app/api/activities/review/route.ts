@@ -9,7 +9,7 @@ import { recordDailyStreakActivity } from '@/lib/streak'
 const reviewSchema = z.object({
   userId: z.string().min(1),
   activityId: z.string().min(1),
-  decision: z.enum(['approve', 'revision']),
+  decision: z.enum(['approve', 'revision', 'revoke']),
   feedback: z.string().max(600).optional(),
   points: z.coerce.number().int().min(1).max(1000).optional(),
 })
@@ -48,6 +48,49 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Submission not found.' }, { status: 404 })
   }
 
+  const now = new Date().toISOString()
+  const feedback = (parsed.data.feedback ?? '').trim()
+
+  if (parsed.data.decision === 'revoke') {
+    await db.run(
+      `UPDATE user_activities
+       SET status = 'Submitted',
+           points_awarded = 0,
+           review_feedback = '',
+           reviewed_by = '',
+           reviewed_at = NULL,
+           completed_at = NULL,
+           updated_at = ?
+       WHERE user_id = ? AND activity_id = ?`,
+      now,
+      parsed.data.userId,
+      parsed.data.activityId,
+    )
+
+    await db.run(
+      `DELETE FROM point_ledger WHERE user_id = ? AND source = 'activity' AND source_id = ?`,
+      parsed.data.userId,
+      activity.id,
+    )
+
+    await db.run(
+      `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
+       VALUES (?, ?, ?, ?, 'Activities', 0, ?)`,
+      randomUUID(),
+      parsed.data.userId,
+      `Points removed: ${activity.title}`,
+      `${session.user.name} removed awarded points and reopened your submission for review.`,
+      now,
+    )
+
+    return NextResponse.json({
+      ok: true,
+      status: 'Submitted',
+      pointsAwarded: 0,
+      reviewedByName: session.user.name,
+    })
+  }
+
   if (submission.status === 'Completed') {
     const reviewer = submission.reviewed_by
       ? await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', submission.reviewed_by)
@@ -58,9 +101,6 @@ export async function POST(request: Request) {
       { status: 409 },
     )
   }
-
-  const now = new Date().toISOString()
-  const feedback = (parsed.data.feedback ?? '').trim()
 
   if (parsed.data.decision === 'approve') {
     const awardedPoints = parsed.data.points ?? Number(activity.points)
