@@ -103,7 +103,14 @@ export async function POST(request: Request) {
   }
 
   if (parsed.data.decision === 'approve') {
-    const awardedPoints = parsed.data.points ?? Number(activity.points)
+    const maxPoints = Number(activity.points)
+    const awardedPoints = parsed.data.points ?? maxPoints
+    if (awardedPoints > maxPoints) {
+      return NextResponse.json(
+        { error: `Points cannot exceed this activity's maximum (${maxPoints} pts).` },
+        { status: 400 },
+      )
+    }
 
     await db.run(
       `UPDATE user_activities

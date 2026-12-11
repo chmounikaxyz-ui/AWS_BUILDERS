@@ -439,8 +439,8 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
     const key = `${userId}:${activityId}`
     const rawPts = reviewPointsMap[key]
     const parsedPts = rawPts !== undefined && rawPts.trim() !== '' ? Number(rawPts) : defaultPoints
-    if (decision === 'approve' && (!Number.isInteger(parsedPts) || parsedPts < 1 || parsedPts > 1000)) {
-      notify('Enter a whole number of points between 1 and 1000.', 'error')
+    if (decision === 'approve' && (!Number.isInteger(parsedPts) || parsedPts < 1 || parsedPts > defaultPoints)) {
+      notify(`Points must be a whole number between 1 and ${defaultPoints} pts.`, 'error')
       return
     }
     setBusyAction(`review-${key}`)
@@ -2503,15 +2503,28 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                                 value={reviewFeedbackMap[key] ?? sub.reviewFeedback ?? ''}
                                 onChange={(e) => setReviewFeedbackMap((prev) => ({ ...prev, [key]: e.target.value }))}
                               />
-                              <label className="submission-points-field" title="Choose points to award on approval">
+                              <label className="submission-points-field" title={`Choose points (1 to ${sub.activityPoints} max)`}>
                                 <span>Pts</span>
                                 <input
                                   type="number"
                                   aria-label={`Points to award ${sub.userName}`}
                                   min={1}
-                                  max={1000}
+                                  max={sub.activityPoints}
                                   value={chosenPtsStr}
-                                  onChange={(e) => setReviewPointsMap((prev) => ({ ...prev, [key]: e.target.value }))}
+                                  onChange={(e) => {
+                                    const raw = e.target.value
+                                    if (raw === '') {
+                                      setReviewPointsMap((prev) => ({ ...prev, [key]: '' }))
+                                      return
+                                    }
+                                    const num = Math.round(Number(raw))
+                                    if (Number.isFinite(num) && num > sub.activityPoints) {
+                                      setReviewPointsMap((prev) => ({ ...prev, [key]: String(sub.activityPoints) }))
+                                      notify(`Max points for "${sub.activityTitle}" is ${sub.activityPoints} pts.`, 'error')
+                                      return
+                                    }
+                                    setReviewPointsMap((prev) => ({ ...prev, [key]: raw }))
+                                  }}
                                 />
                               </label>
                               <button
