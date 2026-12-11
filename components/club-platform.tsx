@@ -82,15 +82,13 @@ function getUserInitials(name: string): string {
 }
 
 function formatTodayKicker(): string {
-  const now = new Date()
-  const dayStr = now.toLocaleDateString('en-US', {
-    weekday: 'long',
-    month: 'long',
-    day: 'numeric',
-  }).toUpperCase()
-  const startOfSeason = new Date(now.getFullYear(), 8, 1) // Sep 1
-  const diffWeeks = Math.max(1, Math.ceil((now.getTime() - startOfSeason.getTime()) / (7 * 86_400_000)))
-  return `${dayStr} · WEEK ${diffWeeks}`
+  return new Date()
+    .toLocaleDateString('en-US', {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+    })
+    .toUpperCase()
 }
 
 export default function ClubPlatform({ initialData }: { initialData: PortalDataPayload }) {
@@ -1160,7 +1158,6 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
           </div>
 
           <div className="topbar-actions" style={{ position: 'relative' }}>
-            <div className="season-badge"><span className="live-dot" /> WINTER 2026</div>
             <button
               type="button"
               className="icon-button notification-button"
