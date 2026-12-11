@@ -11,6 +11,16 @@ export const CLUB_LEAD_TITLES = [
 export type ClubLeadTitle = (typeof CLUB_LEAD_TITLES)[number]
 export type ClubTitle = 'Member' | ClubLeadTitle
 
+export const SUBMISSION_REVIEW_TITLES: readonly ClubLeadTitle[] = [
+  'President',
+  'Vice President',
+  'Technical Lead',
+]
+
+export function canReviewSubmissions(role: UserRole, clubTitle: ClubTitle): boolean {
+  return role === 'admin' && (SUBMISSION_REVIEW_TITLES as readonly string[]).includes(clubTitle)
+}
+
 export type ActivityStatus = 'Open' | 'In progress' | 'Submitted' | 'Completed' | 'Needs revision'
 
 export type ActivitySubmissionMode = 'review' | 'self'

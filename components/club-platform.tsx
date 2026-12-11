@@ -9,6 +9,7 @@ import { formatActivityDate, formatActivityTime } from '@/lib/event-formatting'
 import { firebaseDeleteCurrentUser } from '@/lib/firebase/client'
 import {
   AVATAR_PRESETS,
+  canReviewSubmissions,
   type ActivityStatus,
   type AvatarPresetId,
   type ClubAnnouncement,
@@ -161,6 +162,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const [deleteConfirmText, setDeleteConfirmText] = useState('')
 
   const isAdmin = data.user.role === 'admin'
+  const canReview = canReviewSubmissions(data.user.role, data.user.clubTitle)
   const displayName = data.user.name.trim() || 'Member'
   const displayFirstName = displayName.split(/\s+/)[0] || 'Member'
   const avatarInitials = getUserInitials(displayName)
@@ -1232,7 +1234,11 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                   {isAdmin ? (
                     <>
                       <div><strong>{data.analytics.totalMembers}</strong><span>Members</span></div>
-                      <div><strong>{pendingReviewsCount}</strong><span>Pending</span></div>
+                      {canReview ? (
+                        <div><strong>{pendingReviewsCount}</strong><span>Pending</span></div>
+                      ) : (
+                        <div><strong>{data.activities.length}</strong><span>Challenges</span></div>
+                      )}
                       <div><strong>{data.analytics.eventsHosted}</strong><span>Events</span></div>
                     </>
                   ) : (
@@ -1335,11 +1341,13 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                   <h2>{isAdmin ? `Hey ${displayFirstName}, welcome to Lead Console` : `Hey ${displayFirstName}, ready to build?`}</h2>
                   <p>
                     {isAdmin
-                      ? `${pendingReviewsCount} submission${pendingReviewsCount === 1 ? '' : 's'} waiting for review · ${data.analytics.totalMembers} community builders · ${data.analytics.eventsHosted} upcoming events.`
+                      ? (canReview
+                          ? `${pendingReviewsCount} submission${pendingReviewsCount === 1 ? '' : 's'} waiting for review · ${data.analytics.totalMembers} community builders · ${data.analytics.eventsHosted} upcoming events.`
+                          : `${data.analytics.totalMembers} community builders · ${data.analytics.eventsHosted} upcoming events · ${data.analytics.projectsShared} shared projects.`)
                       : `You’ve earned ${data.metrics.totalPoints.toLocaleString()} points across ${data.metrics.completedActivities} completed challenges and a ${data.user.streakWeeks}-week streak.`}
                   </p>
-                  <button type="button" className="banner-link" onClick={() => setSection('Activities')}>
-                    {isAdmin ? 'Review submissions & activities' : 'Pick up where you left off'} <ArrowRight size={15} />
+                  <button type="button" className="banner-link" onClick={() => setSection(canReview ? 'Activities' : isAdmin ? 'Events' : 'Activities')}>
+                    {canReview ? 'Review submissions & activities' : isAdmin ? 'Manage club events & activities' : 'Pick up where you left off'} <ArrowRight size={15} />
                   </button>
                 </div>
                 <div className="banner-art" aria-hidden="true">
@@ -1374,12 +1382,21 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                     subtext={`${data.metrics.totalRankedMembers} ranked members`}
                     icon={Users}
                   />
-                  <MetricCard
-                    label="PENDING REVIEWS"
-                    value={String(pendingReviewsCount)}
-                    subtext={`${data.submissions.length} total submissions`}
-                    icon={Activity}
-                  />
+                  {canReview ? (
+                    <MetricCard
+                      label="PENDING REVIEWS"
+                      value={String(pendingReviewsCount)}
+                      subtext={`${data.submissions.length} total submissions`}
+                      icon={Activity}
+                    />
+                  ) : (
+                    <MetricCard
+                      label="CLUB CHALLENGES"
+                      value={String(data.activities.length)}
+                      subtext={`${data.analytics.activityCompletionRate}% completion rate`}
+                      icon={Activity}
+                    />
+                  )}
                   <MetricCard
                     label="EVENTS HOSTED"
                     value={String(data.analytics.eventsHosted)}
@@ -1423,7 +1440,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
               )}
 
               <div className="content-grid">
-                {isAdmin ? (
+                {canReview ? (
                   <section className="panel activity-panel">
                     <div className="panel-heading">
                       <div>
@@ -1465,6 +1482,35 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                         <p className="empty-events-note">
                           No pending submissions right now. Publish a new challenge or event below.
                         </p>
+                      )}
+                    </div>
+                  </section>
+                ) : isAdmin ? (
+                  <section className="panel activity-panel">
+                    <div className="panel-heading">
+                      <div>
+                        <h2>Active club challenges</h2>
+                        <p>Published labs and activities for club members.</p>
+                      </div>
+                      <button type="button" className="text-link" onClick={() => setSection('Activities')}>
+                        View all <ArrowRight size={14} />
+                      </button>
+                    </div>
+                    <div className="activity-list">
+                      {data.activities.length ? data.activities.slice(0, 3).map((item) => {
+                        const Icon = iconMap[item.iconName] ?? Cloud
+                        return (
+                          <article className="activity-row" key={item.id}>
+                            <span className={`activity-symbol ${item.tone}`}><Icon size={19} /></span>
+                            <div className="activity-info">
+                              <span className="activity-category">{item.category}</span>
+                              <h3>{item.title}</h3>
+                              <span className="activity-meta">{item.dueLabel} <b>·</b> +{item.points} pts</span>
+                            </div>
+                          </article>
+                        )
+                      }) : (
+                        <p className="empty-events-note">No challenges published yet.</p>
                       )}
                     </div>
                   </section>
@@ -1650,10 +1696,10 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                 <div className="activity-card-grid">
                   {(isAdmin ? data.activities : filteredActivities).length ? (isAdmin ? data.activities : filteredActivities).map((item) => {
                     const Icon = iconMap[item.iconName] ?? Cloud
-                    const pendingCount = isAdmin
+                    const pendingCount = canReview
                       ? data.submissions.filter((s) => s.activityId === item.id && s.status === 'Submitted').length
                       : 0
-                    const completedCount = isAdmin
+                    const completedCount = canReview
                       ? data.submissions.filter((s) => s.activityId === item.id && s.status === 'Completed').length
                       : 0
                     const pillClass =
@@ -1672,14 +1718,16 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                             <span className="points-chip">+{item.points} PTS</span>
                             {isAdmin && (
                               <>
-                                <button
-                                  type="button"
-                                  className="outline-button"
-                                  style={{ padding: '5px 10px', fontSize: '11.5px' }}
-                                  onClick={() => setReviewChallengeId(item.id)}
-                                >
-                                  <Eye size={13} /> Submissions{pendingCount > 0 ? ` (${pendingCount})` : ''}
-                                </button>
+                                {canReview && (
+                                  <button
+                                    type="button"
+                                    className="outline-button"
+                                    style={{ padding: '5px 10px', fontSize: '11.5px' }}
+                                    onClick={() => setReviewChallengeId(item.id)}
+                                  >
+                                    <Eye size={13} /> Submissions{pendingCount > 0 ? ` (${pendingCount})` : ''}
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   className="event-action"
@@ -1709,14 +1757,16 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                         <div className="activity-card-foot">
                           <span className="activity-meta">
                             {item.dueLabel}
-                            {isAdmin
+                            {canReview
                               ? ` · ${pendingCount} pending · ${completedCount} approved`
-                              : (
-                                <>
-                                  {item.submissionUrl ? ' · Link attached' : ''}
-                                  {item.submissionFileName ? ` · ${item.submissionFileName}` : ''}
-                                </>
-                              )}
+                              : !isAdmin
+                                ? (
+                                  <>
+                                    {item.submissionUrl ? ' · Link attached' : ''}
+                                    {item.submissionFileName ? ` · ${item.submissionFileName}` : ''}
+                                  </>
+                                )
+                                : null}
                           </span>
                           {!isAdmin && (
                             <button
@@ -2329,8 +2379,8 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
         </div>
       )}
 
-      {/* Challenge Submissions & Review Modal (Admin) */}
-      {isAdmin && reviewChallenge && (() => {
+      {/* Challenge Submissions & Review Modal (President, Vice President, Technical Lead) */}
+      {canReview && reviewChallenge && (() => {
         const challengeSubs = data.submissions.filter((s) => s.activityId === reviewChallenge.id)
         const pendingSubs = challengeSubs.filter((s) => s.status === 'Submitted').length
         return (

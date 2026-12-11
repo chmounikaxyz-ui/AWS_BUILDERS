@@ -144,8 +144,10 @@ export async function PATCH(request: Request) {
   }
 
   if (parsed.data.status === 'Submitted') {
-    const admins = await db.all<{ id: string }>("SELECT id FROM users WHERE role = 'admin'")
-    for (const admin of admins) {
+    const reviewers = await db.all<{ id: string }>(
+      "SELECT id FROM users WHERE role = 'admin' AND club_title IN ('President', 'Vice President', 'Technical Lead')",
+    )
+    for (const admin of reviewers) {
       await db.run(
         `INSERT INTO notifications (id, user_id, title, message, link_section, is_read, created_at)
          VALUES (?, ?, ?, ?, 'Activities', 0, ?)`,

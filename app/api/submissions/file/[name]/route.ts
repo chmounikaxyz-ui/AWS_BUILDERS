@@ -3,6 +3,7 @@ import path from 'node:path'
 import { NextResponse } from 'next/server'
 import { auth } from '@/lib/auth/server'
 import { getDb } from '@/lib/db'
+import { canReviewSubmissions } from '@/lib/portal-types'
 
 type RouteContext = {
   params: Promise<{ name: string }>
@@ -38,7 +39,7 @@ export async function GET(_request: Request, context: RouteContext) {
     safeName,
   )
 
-  if (session.user.role !== 'admin') {
+  if (!canReviewSubmissions(session.user.role, session.user.clubTitle)) {
     if (!record || record.user_id !== session.user.id) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }

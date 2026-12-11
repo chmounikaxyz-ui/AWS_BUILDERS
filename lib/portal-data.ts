@@ -1,9 +1,10 @@
 import { getUpcomingActivities } from '@/lib/activities'
 import { mapUserRow, normalizeAvatarId, normalizeClubTitle } from '@/lib/auth/server'
 import { getDb } from '@/lib/db'
-import type {
-  ActivityStatus,
-  ActivitySubmissionItem,
+import {
+  canReviewSubmissions,
+  type ActivityStatus,
+  type ActivitySubmissionItem,
   ActivitySubmissionMode,
   ClubAnnouncement,
   ClubChallenge,
@@ -191,7 +192,7 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
   })
 
   let submissions: ActivitySubmissionItem[] = []
-  if (user.role === 'admin') {
+  if (canReviewSubmissions(user.role, user.clubTitle)) {
     const subRows = await db.all<Record<string, unknown>>(`
       SELECT
         ua.user_id, ua.activity_id, ua.status, ua.submission_note, ua.submission_url,
