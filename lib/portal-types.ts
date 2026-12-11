@@ -80,12 +80,15 @@ export interface ActivitySubmissionItem {
   activityId: string
   activityTitle: string
   activityPoints: number
+  pointsAwarded: number
   status: ActivityStatus
   submissionNote: string
   submissionUrl: string
   submissionFile: string
   submissionFileName: string
   reviewFeedback: string
+  reviewedByName: string
+  reviewedAt: string | null
   updatedAt: string
 }
 

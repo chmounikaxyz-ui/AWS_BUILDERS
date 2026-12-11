@@ -195,13 +195,16 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     const subRows = await db.all<Record<string, unknown>>(`
       SELECT
         ua.user_id, ua.activity_id, ua.status, ua.submission_note, ua.submission_url,
-        ua.submission_file, ua.submission_file_name, ua.review_feedback, ua.updated_at,
+        ua.submission_file, ua.submission_file_name, ua.review_feedback, ua.points_awarded,
+        ua.reviewed_at, ua.updated_at,
         u.name AS user_name, u.email AS user_email, u.department AS user_dept,
         u.avatar_color AS user_color, u.avatar_id AS user_avatar_id, u.avatar_url AS user_avatar_url,
+        r.name AS reviewed_by_name,
         a.title AS activity_title, a.points AS activity_points
       FROM user_activities ua
       JOIN users u ON u.id = ua.user_id
       JOIN activities a ON a.id = ua.activity_id
+      LEFT JOIN users r ON r.id = ua.reviewed_by
       WHERE ua.status IN ('Submitted', 'Completed', 'Needs revision')
       ORDER BY CASE ua.status WHEN 'Submitted' THEN 0 WHEN 'Needs revision' THEN 1 ELSE 2 END, ua.updated_at DESC
     `)
@@ -220,12 +223,15 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
         activityId: String(row.activity_id),
         activityTitle: String(row.activity_title ?? 'Challenge'),
         activityPoints: Number(row.activity_points ?? 0),
+        pointsAwarded: Number(row.points_awarded ?? 0),
         status: normalizeStatus(row.status),
         submissionNote: String(row.submission_note ?? ''),
         submissionUrl: String(row.submission_url ?? ''),
         submissionFile: String(row.submission_file ?? ''),
         submissionFileName: String(row.submission_file_name ?? ''),
         reviewFeedback: String(row.review_feedback ?? ''),
+        reviewedByName: String(row.reviewed_by_name ?? ''),
+        reviewedAt: row.reviewed_at ? String(row.reviewed_at) : null,
         updatedAt: String(row.updated_at ?? ''),
       }
     })

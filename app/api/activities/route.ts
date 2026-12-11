@@ -19,7 +19,7 @@ const createActivitySchema = z.object({
   title: z.string().trim().min(3).max(120),
   detail: z.string().trim().min(5).max(500),
   dueLabel: z.string().trim().min(2).max(60),
-  points: z.coerce.number().int().min(10).max(500),
+  points: z.coerce.number().int().min(1).max(1000),
   iconName: z.enum(['cloud', 'book', 'code', 'award', 'sparkles']).default('cloud'),
   tone: z.enum(['tone-orange', 'tone-blue', 'tone-green']).default('tone-orange'),
   submissionMode: z.enum(['review', 'self']).default('review'),

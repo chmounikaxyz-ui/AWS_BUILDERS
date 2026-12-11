@@ -125,6 +125,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const [challengeFileNameInput, setChallengeFileNameInput] = useState('')
   const [uploadingFile, setUploadingFile] = useState(false)
   const [reviewFeedbackMap, setReviewFeedbackMap] = useState<Record<string, string>>({})
+  const [reviewPointsMap, setReviewPointsMap] = useState<Record<string, string>>({})
 
   const [newChallengeOpen, setNewChallengeOpen] = useState(false)
   const [newEventOpen, setNewEventOpen] = useState(false)
@@ -426,8 +427,20 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
     }
   }
 
-  async function handleReviewSubmission(userId: string, activityId: string, decision: 'approve' | 'revision', title: string) {
+  async function handleReviewSubmission(
+    userId: string,
+    activityId: string,
+    decision: 'approve' | 'revision',
+    title: string,
+    defaultPoints: number,
+  ) {
     const key = `${userId}:${activityId}`
+    const rawPts = reviewPointsMap[key]
+    const parsedPts = rawPts !== undefined && rawPts.trim() !== '' ? Number(rawPts) : defaultPoints
+    if (decision === 'approve' && (!Number.isInteger(parsedPts) || parsedPts < 1 || parsedPts > 1000)) {
+      notify('Enter a whole number of points between 1 and 1000.', 'error')
+      return
+    }
     setBusyAction(`review-${key}`)
     try {
       const res = await fetch('/api/activities/review', {
@@ -438,15 +451,21 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
           activityId,
           decision,
           feedback: reviewFeedbackMap[key] ?? '',
+          points: decision === 'approve' ? parsedPts : undefined,
         }),
       })
+      const payload = await res.json().catch(() => ({}))
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
-        notify(err.error || 'Could not save review.')
+        await refreshPortal()
+        notify(payload.error || 'Could not save review.', 'error')
         return
       }
       await refreshPortal()
-      notify(decision === 'approve' ? `Approved "${title}" and awarded points!` : `Requested revision on "${title}".`)
+      notify(
+        decision === 'approve'
+          ? `Approved "${title}" (+${payload.pointsAwarded ?? parsedPts} pts) as ${payload.reviewedByName || displayName}!`
+          : `Requested revision on "${title}".`,
+      )
     } finally {
       setBusyAction(null)
     }
@@ -2332,6 +2351,12 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                   {challengeSubs.length ? challengeSubs.map((sub) => {
                     const key = `${sub.userId}:${sub.activityId}`
                     const isPending = sub.status === 'Submitted'
+                    const isApproved = sub.status === 'Completed'
+                    const awardedPts = sub.pointsAwarded > 0 ? sub.pointsAwarded : sub.activityPoints
+                    const chosenPtsStr = reviewPointsMap[key] ?? String(sub.activityPoints)
+                    const chosenPtsNum = Number.isFinite(Number(chosenPtsStr)) && Number(chosenPtsStr) > 0
+                      ? Math.round(Number(chosenPtsStr))
+                      : sub.activityPoints
                     return (
                       <article className="submission-review-card" key={key}>
                         <div className="submission-review-head">
@@ -2352,14 +2377,18 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                           </div>
                           <span
                             className={`status-pill ${
-                              sub.status === 'Completed'
+                              isApproved
                                 ? 'status-complete'
                                 : sub.status === 'Submitted'
                                   ? 'status-submitted'
                                   : 'status-revision'
                             }`}
                           >
-                            {isPending ? 'Pending review' : sub.status === 'Completed' ? `Approved (+${sub.activityPoints} pts)` : sub.status}
+                            {isPending
+                              ? 'Pending review'
+                              : isApproved
+                                ? `Approved (+${awardedPts} pts)`
+                                : sub.status}
                           </span>
                         </div>
 
@@ -2386,31 +2415,61 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                           )}
                         </div>
 
-                        <div className="submission-review-actions">
-                          <input
-                            type="text"
-                            aria-label={`Review feedback for ${sub.userName}`}
-                            placeholder="Optional feedback for member..."
-                            value={reviewFeedbackMap[key] ?? sub.reviewFeedback ?? ''}
-                            onChange={(e) => setReviewFeedbackMap((prev) => ({ ...prev, [key]: e.target.value }))}
-                          />
-                          <button
-                            type="button"
-                            className="outline-button"
-                            disabled={busyAction === `review-${key}`}
-                            onClick={() => handleReviewSubmission(sub.userId, sub.activityId, 'revision', sub.activityTitle)}
-                          >
-                            Request revision
-                          </button>
-                          <button
-                            type="button"
-                            className="primary-button"
-                            disabled={busyAction === `review-${key}`}
-                            onClick={() => handleReviewSubmission(sub.userId, sub.activityId, 'approve', sub.activityTitle)}
-                          >
-                            <Check size={14} /> Approve (+{sub.activityPoints} pts)
-                          </button>
-                        </div>
+                        {isApproved ? (
+                          <div className="submission-locked-note">
+                            <span>
+                              <Check size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: '5px' }} />
+                              Points assigned (+{awardedPts} pts) by {sub.reviewedByName || 'Club Lead'}
+                            </span>
+                            {sub.reviewFeedback && (
+                              <span style={{ fontWeight: 500, color: '#047857' }}>Note: {sub.reviewFeedback}</span>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            {sub.reviewedByName && sub.status === 'Needs revision' && (
+                              <p style={{ margin: 0, fontSize: '11.5px', color: '#9a3412', fontWeight: 600 }}>
+                                Last reviewed by {sub.reviewedByName}
+                              </p>
+                            )}
+                            <div className="submission-review-actions">
+                              <input
+                                type="text"
+                                aria-label={`Review feedback for ${sub.userName}`}
+                                placeholder="Optional feedback for member..."
+                                value={reviewFeedbackMap[key] ?? sub.reviewFeedback ?? ''}
+                                onChange={(e) => setReviewFeedbackMap((prev) => ({ ...prev, [key]: e.target.value }))}
+                              />
+                              <label className="submission-points-field" title="Choose points to award on approval">
+                                <span>Pts</span>
+                                <input
+                                  type="number"
+                                  aria-label={`Points to award ${sub.userName}`}
+                                  min={1}
+                                  max={1000}
+                                  value={chosenPtsStr}
+                                  onChange={(e) => setReviewPointsMap((prev) => ({ ...prev, [key]: e.target.value }))}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                className="outline-button"
+                                disabled={busyAction === `review-${key}`}
+                                onClick={() => handleReviewSubmission(sub.userId, sub.activityId, 'revision', sub.activityTitle, sub.activityPoints)}
+                              >
+                                Request revision
+                              </button>
+                              <button
+                                type="button"
+                                className="primary-button"
+                                disabled={busyAction === `review-${key}`}
+                                onClick={() => handleReviewSubmission(sub.userId, sub.activityId, 'approve', sub.activityTitle, sub.activityPoints)}
+                              >
+                                <Check size={14} /> Approve (+{chosenPtsNum} pts)
+                              </button>
+                            </div>
+                          </>
+                        )}
                       </article>
                     )
                   }) : (
@@ -2457,7 +2516,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                 </div>
                 <div className="modal-field">
                   <label htmlFor="nc-pts">Points</label>
-                  <input id="nc-pts" name="points" type="number" min={10} max={500} defaultValue={75} required />
+                  <input id="nc-pts" name="points" type="number" min={1} max={1000} defaultValue={50} required />
                 </div>
               </div>
               <div className="modal-row-2">

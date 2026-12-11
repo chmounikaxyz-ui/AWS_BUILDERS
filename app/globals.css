@@ -594,6 +594,9 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .submission-artifacts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
 .submission-review-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid #e2e8f0; }
 .submission-review-actions input { flex: 1; min-width: 180px; padding: 8px 11px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 12px; color: var(--navy); }
+.submission-points-field { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 12px; font-weight: 650; color: var(--navy); }
+.submission-points-field input { flex: 0 0 auto; min-width: 0; width: 58px; padding: 3px 4px; border: 0; border-radius: 4px; background: transparent; font-size: 12px; font-weight: 700; color: var(--navy); text-align: right; outline: none; }
+.submission-locked-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid #a7f3d0; border-radius: 8px; background: #ecfdf5; color: #065f46; font-size: 12px; font-weight: 600; }
 
 /* Member Connect, Follow, Explore Work & Project Collaboration */
 .modal-card-wide { width: min(100%, 620px); }

@@ -10,6 +10,7 @@ const reviewSchema = z.object({
   activityId: z.string().min(1),
   decision: z.enum(['approve', 'revision']),
   feedback: z.string().max(600).optional(),
+  points: z.coerce.number().int().min(1).max(1000).optional(),
 })
 
 export async function POST(request: Request) {
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}))
   const parsed = reviewSchema.safeParse(body)
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Invalid review payload.' }, { status: 400 })
+    return NextResponse.json({ error: parsed.error.issues[0]?.message || 'Invalid review payload.' }, { status: 400 })
   }
 
   const db = await getDb()
@@ -32,8 +33,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Activity not found.' }, { status: 404 })
   }
 
-  const submission = await db.get<{ status: string }>(
-    'SELECT status FROM user_activities WHERE user_id = ? AND activity_id = ?',
+  const submission = await db.get<{ status: string; reviewed_by: string }>(
+    'SELECT status, reviewed_by FROM user_activities WHERE user_id = ? AND activity_id = ?',
     parsed.data.userId,
     parsed.data.activityId,
   )
@@ -41,10 +42,23 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Submission not found.' }, { status: 404 })
   }
 
+  if (submission.status === 'Completed') {
+    const reviewer = submission.reviewed_by
+      ? await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', submission.reviewed_by)
+      : undefined
+    const byWho = reviewer?.name ? ` by ${reviewer.name}` : ''
+    return NextResponse.json(
+      { error: `This submission was already approved${byWho} and cannot be approved or modified again.` },
+      { status: 409 },
+    )
+  }
+
   const now = new Date().toISOString()
   const feedback = (parsed.data.feedback ?? '').trim()
 
   if (parsed.data.decision === 'approve') {
+    const awardedPoints = parsed.data.points ?? Number(activity.points)
+
     await db.run(
       `UPDATE user_activities
        SET status = 'Completed',
@@ -55,7 +69,7 @@ export async function POST(request: Request) {
            completed_at = ?,
            updated_at = ?
        WHERE user_id = ? AND activity_id = ?`,
-      Number(activity.points),
+      awardedPoints,
       feedback || 'Approved by Club Lead.',
       session.user.id,
       now,
@@ -72,7 +86,7 @@ export async function POST(request: Request) {
       randomUUID(),
       parsed.data.userId,
       activity.id,
-      Number(activity.points),
+      awardedPoints,
       now,
     )
 
@@ -84,11 +98,16 @@ export async function POST(request: Request) {
       randomUUID(),
       parsed.data.userId,
       `Approved: ${activity.title}`,
-      `Your submission was approved (+${activity.points} pts)!${feedback ? ` Feedback: ${feedback}` : ''}`,
+      `Approved by ${session.user.name} (+${awardedPoints} pts)!${feedback ? ` Feedback: ${feedback}` : ''}`,
       now,
     )
 
-    return NextResponse.json({ ok: true, status: 'Completed', pointsAwarded: Number(activity.points) })
+    return NextResponse.json({
+      ok: true,
+      status: 'Completed',
+      pointsAwarded: awardedPoints,
+      reviewedByName: session.user.name,
+    })
   }
 
   await db.run(
@@ -121,9 +140,14 @@ export async function POST(request: Request) {
     randomUUID(),
     parsed.data.userId,
     `Revision requested: ${activity.title}`,
-    feedback || 'A Club Lead requested updates on your submission.',
+    `${session.user.name}: ${feedback || 'Requested updates on your submission.'}`,
     now,
   )
 
-  return NextResponse.json({ ok: true, status: 'Needs revision', pointsAwarded: 0 })
+  return NextResponse.json({
+    ok: true,
+    status: 'Needs revision',
+    pointsAwarded: 0,
+    reviewedByName: session.user.name,
+  })
 }
