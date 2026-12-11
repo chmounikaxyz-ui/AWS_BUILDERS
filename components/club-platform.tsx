@@ -1447,7 +1447,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                     <div className="panel-heading">
                       <div>
                         <h2>Submission review queue</h2>
-                        <p>Member builds waiting for approval or revision feedback.</p>
+                        <p>Member builds waiting for review and points approval.</p>
                       </div>
                       <button type="button" className="text-link" onClick={() => setSection('Activities')}>
                         Open queue <ArrowRight size={14} />
@@ -2514,14 +2514,6 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                                   onChange={(e) => setReviewPointsMap((prev) => ({ ...prev, [key]: e.target.value }))}
                                 />
                               </label>
-                              <button
-                                type="button"
-                                className="outline-button"
-                                disabled={busyAction === `review-${key}`}
-                                onClick={() => handleReviewSubmission(sub.userId, sub.activityId, 'revision', sub.activityTitle, sub.activityPoints)}
-                              >
-                                Request revision
-                              </button>
                               <button
                                 type="button"
                                 className="primary-button"
