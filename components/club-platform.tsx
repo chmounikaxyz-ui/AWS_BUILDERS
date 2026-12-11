@@ -9,13 +9,11 @@ import { formatActivityDate, formatActivityTime } from '@/lib/event-formatting'
 import { firebaseDeleteCurrentUser } from '@/lib/firebase/client'
 import {
   AVATAR_PRESETS,
-  CLUB_LEAD_TITLES,
   type ActivityStatus,
   type AvatarPresetId,
   type ClubAnnouncement,
   type ClubChallenge,
   type ClubProject,
-  type ClubTitle,
   type LeaderboardEntry,
   type LeaderboardPeriod,
   type PortalDataPayload,
@@ -754,38 +752,6 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
     if (res.ok) {
       await refreshPortal()
       notify('Announcement deleted.')
-    }
-  }
-
-  async function handleUpdateMemberTitle(userId: string, nextTitle: ClubTitle, name: string) {
-    const nextRole = nextTitle === 'Member' ? 'member' : 'admin'
-    setBusyAction(`role-${userId}`)
-    setData((prev) => ({
-      ...prev,
-      user: prev.user.id === userId ? { ...prev.user, role: nextRole, clubTitle: nextTitle } : prev.user,
-      members: prev.members.map((m) =>
-        m.userId === userId ? { ...m, role: nextRole, clubTitle: nextTitle } : m,
-      ),
-    }))
-    try {
-      const res = await fetch('/api/members', {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userId, role: nextRole, clubTitle: nextTitle }),
-      })
-      const payload = await res.json().catch(() => ({}))
-      if (!res.ok) {
-        await refreshPortal()
-        notify(payload.error || 'Could not update role.', 'error')
-        return
-      }
-      await refreshPortal()
-      notify(`${name} is now assigned as ${payload.clubTitle || nextTitle}.`)
-    } catch {
-      await refreshPortal().catch(() => undefined)
-      notify('Could not update role. Please check your connection and try again.', 'error')
-    } finally {
-      setBusyAction(null)
     }
   }
 
@@ -2150,7 +2116,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                           </span>
                         )}
                       </div>
-                      <div className="member-connect-actions">
+                      <div className="member-connect-actions" style={{ marginTop: 'auto', marginBottom: 0, paddingTop: '14px' }}>
                         {!isMe && (
                           <button
                             type="button"
@@ -2175,27 +2141,6 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                           <Eye size={13} /> Explore work
                         </button>
                       </div>
-                      {isAdmin && (
-                        <div className="member-card-foot">
-                          {person.role === 'admin' ? (
-                            <span style={{ color: '#64748b' }}>Club Lead</span>
-                          ) : (
-                            <span><Trophy size={13} /> {person.points.toLocaleString()} pts</span>
-                          )}
-                          <select
-                            aria-label={`Role for ${person.name}`}
-                            className="member-role-select"
-                            value={person.clubTitle}
-                            disabled={busyAction === `role-${person.userId}`}
-                            onChange={(e) => handleUpdateMemberTitle(person.userId, e.target.value as ClubTitle, person.name)}
-                          >
-                            <option value="Member">Member</option>
-                            {CLUB_LEAD_TITLES.map((t) => (
-                              <option key={t} value={t}>{t}</option>
-                            ))}
-                          </select>
-                        </div>
-                      )}
                     </article>
                   )
                 }) : (
@@ -3059,23 +3004,6 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                   <span className="outline-button outline-button-muted" title="Member hasn't added their LinkedIn link yet">
                     LinkedIn · Not added
                   </span>
-                )}
-                {isAdmin && (
-                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginLeft: 'auto', fontSize: '12px', color: '#475569', fontWeight: 600 }}>
-                    <span>Role</span>
-                    <select
-                      aria-label={`Role for ${exploredMember.name}`}
-                      className="member-role-select"
-                      value={exploredMember.clubTitle}
-                      disabled={busyAction === `role-${exploredMember.userId}`}
-                      onChange={(e) => handleUpdateMemberTitle(exploredMember.userId, e.target.value as ClubTitle, exploredMember.name)}
-                    >
-                      <option value="Member">Member</option>
-                      {CLUB_LEAD_TITLES.map((t) => (
-                        <option key={t} value={t}>{t}</option>
-                      ))}
-                    </select>
-                  </label>
                 )}
               </div>
 
