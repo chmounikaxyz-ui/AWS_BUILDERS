@@ -101,6 +101,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const [section, setSection] = useState<Section>('Overview')
   const [period, setPeriod] = useState<LeaderboardPeriod>(initialData.period)
   const [notice, setNotice] = useState('')
+  const [noticeTone, setNoticeTone] = useState<'success' | 'error'>('success')
   const [mobileNav, setMobileNav] = useState(false)
   const [busyAction, setBusyAction] = useState<string | null>(null)
 
@@ -180,9 +181,10 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   )
   const pendingReviewsCount = pendingSubmissions.length
 
-  const notify = (message: string) => {
+  const notify = (message: string, tone: 'success' | 'error' = 'success') => {
+    setNoticeTone(tone)
     setNotice(message)
-    window.setTimeout(() => setNotice(''), 3200)
+    window.setTimeout(() => setNotice(''), 3800)
   }
 
   async function refreshPortal(targetPeriod: LeaderboardPeriod = period) {
@@ -771,14 +773,17 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userId, role: nextRole, clubTitle: nextTitle }),
       })
+      const payload = await res.json().catch(() => ({}))
       if (!res.ok) {
-        const err = await res.json().catch(() => ({}))
         await refreshPortal()
-        notify(err.error || 'Could not update role.')
+        notify(payload.error || 'Could not update role.', 'error')
         return
       }
       await refreshPortal()
-      notify(`${name} is now assigned as ${nextTitle}.`)
+      notify(`${name} is now assigned as ${payload.clubTitle || nextTitle}.`)
+    } catch {
+      await refreshPortal().catch(() => undefined)
+      notify('Could not update role. Please check your connection and try again.', 'error')
     } finally {
       setBusyAction(null)
     }
@@ -3055,6 +3060,23 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                     LinkedIn · Not added
                   </span>
                 )}
+                {isAdmin && (
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', marginLeft: 'auto', fontSize: '12px', color: '#475569', fontWeight: 600 }}>
+                    <span>Role</span>
+                    <select
+                      aria-label={`Role for ${exploredMember.name}`}
+                      className="member-role-select"
+                      value={exploredMember.clubTitle}
+                      disabled={busyAction === `role-${exploredMember.userId}`}
+                      onChange={(e) => handleUpdateMemberTitle(exploredMember.userId, e.target.value as ClubTitle, exploredMember.name)}
+                    >
+                      <option value="Member">Member</option>
+                      {CLUB_LEAD_TITLES.map((t) => (
+                        <option key={t} value={t}>{t}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
               </div>
 
               <div className="explore-work-section">
@@ -3300,8 +3322,8 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
       )}
 
       {notice && (
-        <div className="toast-message" role="status">
-          <Check size={16} />
+        <div className={`toast-message ${noticeTone === 'error' ? 'toast-error' : ''}`} role="status">
+          {noticeTone === 'error' ? <CircleHelp size={16} /> : <Check size={16} />}
           {notice}
           <button type="button" onClick={() => setNotice('')} aria-label="Dismiss message"><X size={15} /></button>
         </div>
