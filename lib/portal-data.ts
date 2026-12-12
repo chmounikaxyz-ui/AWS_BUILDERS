@@ -10,6 +10,7 @@ import {
   ClubChallenge,
   ClubNotification,
   ClubProject,
+  ClubSessionNote,
   LeaderboardEntry,
   LeaderboardPeriod,
   MonthlyParticipationPoint,
@@ -298,6 +299,7 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     leaderboardRows,
     weeklyActivityRows,
     announcementRows,
+    sessionRows,
     notifRows,
     totalRsvpsRow,
     totalCompletedRow,
@@ -335,6 +337,15 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
       FROM announcements a
       JOIN users u ON u.id = a.author_id
       ORDER BY a.created_at DESC
+    `),
+    db.all<Record<string, unknown>>(`
+      SELECT
+        s.id, s.topic, s.title, s.session_date, s.speaker, s.notes,
+        s.youtube_url, s.notes_url, s.notes_file, s.notes_file_name,
+        s.author_id, s.created_at, u.name AS author_name
+      FROM session_notes s
+      JOIN users u ON u.id = s.author_id
+      ORDER BY CASE WHEN s.session_date != '' THEN s.session_date ELSE s.created_at END DESC, s.created_at DESC
     `),
     db.all<Record<string, unknown>>(
       `SELECT id, title, message, link_section, is_read, created_at
@@ -423,6 +434,22 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     createdAt: String(r.created_at),
   }))
 
+  const sessions: ClubSessionNote[] = sessionRows.map((r) => ({
+    id: String(r.id),
+    topic: String(r.topic ?? 'WORKSHOP'),
+    title: String(r.title),
+    sessionDate: String(r.session_date ?? ''),
+    speaker: String(r.speaker ?? ''),
+    notes: String(r.notes ?? ''),
+    youtubeUrl: String(r.youtube_url ?? ''),
+    notesUrl: String(r.notes_url ?? ''),
+    notesFile: String(r.notes_file ?? ''),
+    notesFileName: String(r.notes_file_name ?? ''),
+    authorId: String(r.author_id),
+    authorName: String(r.author_name ?? 'Club Lead'),
+    createdAt: String(r.created_at),
+  }))
+
   const notifications: ClubNotification[] = notifRows.map((r) => ({
     id: String(r.id),
     title: String(r.title),
@@ -483,6 +510,7 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     leaderboard,
     members,
     announcements,
+    sessions,
     notifications,
     analytics: {
       totalMembers: members.length,

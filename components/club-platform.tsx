@@ -15,6 +15,7 @@ import {
   type ClubAnnouncement,
   type ClubChallenge,
   type ClubProject,
+  type ClubSessionNote,
   type LeaderboardEntry,
   type LeaderboardPeriod,
   type PortalDataPayload,
@@ -22,13 +23,13 @@ import {
 } from '@/lib/portal-types'
 import {
   Activity, ArrowRight, ArrowUpRight, Award, Bell, BookOpen, CalendarDays,
-  Check, ChevronDown, CircleHelp, Cloud, Code2, Crown, ExternalLink, Eye, FileUp,
+  Check, ChevronDown, CircleHelp, Cloud, Code2, Crown, ExternalLink, Eye, FileText, FileUp,
   FolderKanban, Gauge, Globe2, Heart, LayoutDashboard, LoaderCircle,
-  MapPin, Menu, MoreHorizontal, Paperclip, Plus, Search, Settings2, Sparkles,
-  Star, Trash2, Trophy, UserCheck, UserPlus, Users, X, LogOut,
+  MapPin, Menu, MoreHorizontal, Paperclip, Pencil, PlayCircle, Plus, Search, Settings2, Sparkles,
+  Star, Trash2, Trophy, UserCheck, UserPlus, Users, Video, X, LogOut,
 } from 'lucide-react'
 
-type Section = 'Overview' | 'Activities' | 'Events' | 'Projects' | 'Leaderboard' | 'Announcements' | 'Members' | 'Analytics'
+type Section = 'Overview' | 'Activities' | 'Events' | 'Sessions' | 'Projects' | 'Leaderboard' | 'Announcements' | 'Members' | 'Analytics'
 
 const iconMap = {
   cloud: Cloud,
@@ -58,6 +59,31 @@ function renderFormattedText(text: string) {
     }
     return part
   })
+}
+
+function extractYouTubeId(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim()
+  if (!trimmed) return null
+  try {
+    const u = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`)
+    const host = u.hostname.replace(/^www\./, '').toLowerCase()
+    let candidate = ''
+    if (host === 'youtu.be') {
+      candidate = u.pathname.split('/').filter(Boolean)[0] ?? ''
+    } else if (host === 'youtube.com' || host === 'm.youtube.com' || host === 'youtube-nocookie.com') {
+      if (u.pathname === '/watch') {
+        candidate = u.searchParams.get('v') ?? ''
+      } else {
+        const segs = u.pathname.split('/').filter(Boolean)
+        if (segs[0] === 'embed' || segs[0] === 'live' || segs[0] === 'shorts') {
+          candidate = segs[1] ?? ''
+        }
+      }
+    }
+    return /^[a-zA-Z0-9_-]{6,20}$/.test(candidate) ? candidate : null
+  } catch {
+    return null
+  }
 }
 
 function MetricCard({ label, value, subtext, icon: Icon }: { label: string; value: string; subtext: string; icon: typeof Users }) {
@@ -145,6 +171,22 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const [projFormError, setProjFormError] = useState('')
   const [newAnnouncementOpen, setNewAnnouncementOpen] = useState(false)
   const [activeAnnouncement, setActiveAnnouncement] = useState<ClubAnnouncement | null>(null)
+  const [sessionFilter, setSessionFilter] = useState<'All' | 'WORKSHOP' | 'HANDS-ON' | 'STUDY JAM' | 'TECH TALK'>('All')
+  const [sessionSearch, setSessionSearch] = useState('')
+  const [activeSession, setActiveSession] = useState<ClubSessionNote | null>(null)
+  const [sessionModalOpen, setSessionModalOpen] = useState(false)
+  const [editingSessionId, setEditingSessionId] = useState<string | null>(null)
+  const [sessionTopicInput, setSessionTopicInput] = useState<'WORKSHOP' | 'HANDS-ON' | 'STUDY JAM' | 'TECH TALK' | 'COMMUNITY'>('WORKSHOP')
+  const [sessionTitleInput, setSessionTitleInput] = useState('')
+  const [sessionDateInput, setSessionDateInput] = useState('')
+  const [sessionSpeakerInput, setSessionSpeakerInput] = useState('')
+  const [sessionYoutubeInput, setSessionYoutubeInput] = useState('')
+  const [sessionNotesInput, setSessionNotesInput] = useState('')
+  const [sessionNotesUrlInput, setSessionNotesUrlInput] = useState('')
+  const [sessionNotesFile, setSessionNotesFile] = useState('')
+  const [sessionNotesFileName, setSessionNotesFileName] = useState('')
+  const [uploadingSessionFile, setUploadingSessionFile] = useState(false)
+  const [sessionFormError, setSessionFormError] = useState('')
   const [exploreMemberId, setExploreMemberId] = useState<string | null>(null)
   const [reviewChallengeId, setReviewChallengeId] = useState<string | null>(null)
 
@@ -219,6 +261,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
     { label: 'Overview', icon: LayoutDashboard },
     { label: 'Activities', icon: Activity },
     { label: 'Events', icon: CalendarDays },
+    { label: 'Sessions', icon: Video },
     { label: 'Projects', icon: FolderKanban },
     { label: 'Leaderboard', icon: Trophy },
     { label: 'Announcements', icon: Bell },
@@ -244,6 +287,15 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
       return `${ev.title} ${ev.location} ${ev.description ?? ''}`.toLowerCase().includes(q)
     })
   }, [data.events, eventFilter, eventSearch])
+
+  const filteredSessions = useMemo(() => {
+    return data.sessions.filter((item) => {
+      if (sessionFilter !== 'All' && item.topic !== sessionFilter) return false
+      if (!sessionSearch.trim()) return true
+      const q = sessionSearch.toLowerCase()
+      return `${item.title} ${item.topic} ${item.speaker} ${item.notes} ${item.authorName}`.toLowerCase().includes(q)
+    })
+  }, [data.sessions, sessionFilter, sessionSearch])
 
   const followingIdSet = useMemo(
     () => new Set(data.members.filter((m) => m.isFollowing).map((m) => m.userId)),
@@ -774,6 +826,133 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
       await refreshPortal()
       notify('Announcement deleted.')
     }
+  }
+
+  function openNewSessionModal() {
+    setEditingSessionId(null)
+    setSessionTopicInput('WORKSHOP')
+    setSessionTitleInput('')
+    setSessionDateInput(new Date().toISOString().slice(0, 10))
+    setSessionSpeakerInput('')
+    setSessionYoutubeInput('')
+    setSessionNotesInput('')
+    setSessionNotesUrlInput('')
+    setSessionNotesFile('')
+    setSessionNotesFileName('')
+    setSessionFormError('')
+    setSessionModalOpen(true)
+  }
+
+  function openEditSessionModal(item: ClubSessionNote) {
+    setEditingSessionId(item.id)
+    setSessionTopicInput(
+      (['WORKSHOP', 'HANDS-ON', 'STUDY JAM', 'TECH TALK', 'COMMUNITY'].includes(item.topic)
+        ? item.topic
+        : 'WORKSHOP') as 'WORKSHOP' | 'HANDS-ON' | 'STUDY JAM' | 'TECH TALK' | 'COMMUNITY',
+    )
+    setSessionTitleInput(item.title)
+    setSessionDateInput(item.sessionDate)
+    setSessionSpeakerInput(item.speaker)
+    setSessionYoutubeInput(item.youtubeUrl)
+    setSessionNotesInput(item.notes)
+    setSessionNotesUrlInput(item.notesUrl)
+    setSessionNotesFile(item.notesFile)
+    setSessionNotesFileName(item.notesFileName)
+    setSessionFormError('')
+    setSessionModalOpen(true)
+  }
+
+  async function handleSessionFileUpload(file: File | null) {
+    if (!file) return
+    setUploadingSessionFile(true)
+    setSessionFormError('')
+    try {
+      const fd = new FormData()
+      fd.append('file', file)
+      const res = await fetch('/api/submissions/upload', { method: 'POST', body: fd })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const msg =
+          res.status === 413
+            ? 'File exceeds the 4 MB cloud upload limit. Upload a smaller file or paste a Drive/Docs link.'
+            : payload.error || 'Upload failed.'
+        setSessionFormError(msg)
+        notify(msg, 'error')
+        return
+      }
+      setSessionNotesFile(String(payload.storedName ?? ''))
+      setSessionNotesFileName(String(payload.originalName ?? file.name))
+      notify(`Uploaded "${payload.originalName || file.name}".`)
+    } finally {
+      setUploadingSessionFile(false)
+    }
+  }
+
+  async function handleSaveSessionNote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setSessionFormError('')
+    const title = sessionTitleInput.trim()
+    if (title.length < 3) {
+      setSessionFormError('Session title must be at least 3 characters.')
+      return
+    }
+    if (!sessionNotesInput.trim() && !sessionYoutubeInput.trim() && !sessionNotesUrlInput.trim() && !sessionNotesFile) {
+      setSessionFormError('Add written session notes, upload a notes file, or provide a YouTube/notes link.')
+      return
+    }
+
+    setBusyAction('save-session')
+    try {
+      const isEdit = Boolean(editingSessionId)
+      const res = await fetch('/api/sessions', {
+        method: isEdit ? 'PATCH' : 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...(isEdit ? { id: editingSessionId } : {}),
+          topic: sessionTopicInput,
+          title,
+          sessionDate: sessionDateInput.trim(),
+          speaker: sessionSpeakerInput.trim(),
+          notes: sessionNotesInput.trim(),
+          youtubeUrl: sessionYoutubeInput.trim(),
+          notesUrl: sessionNotesUrlInput.trim(),
+          notesFile: sessionNotesFile,
+          notesFileName: sessionNotesFileName,
+        }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        const msg = payload.error || 'Could not save session notes.'
+        setSessionFormError(msg)
+        notify(msg, 'error')
+        return
+      }
+      await refreshPortal()
+      setSessionModalOpen(false)
+      setEditingSessionId(null)
+      notify(isEdit ? 'Session notes updated.' : 'Session notes & recording published!')
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  async function handleDeleteSessionNote(item: ClubSessionNote) {
+    setBusyAction(`del-sess-${item.id}`)
+    try {
+      const res = await fetch(`/api/sessions?id=${encodeURIComponent(item.id)}`, { method: 'DELETE' })
+      if (res.ok) {
+        if (activeSession?.id === item.id) setActiveSession(null)
+        await refreshPortal()
+        notify(`Deleted "${item.title}".`)
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  function handleOpenSession(item: ClubSessionNote) {
+    setActiveSession(item)
+    void markSectionNotificationsRead('Sessions')
   }
 
   async function handleSaveProfile(event: FormEvent) {
@@ -1827,6 +2006,170 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
             </section>
           )}
 
+          {section === 'Sessions' && (
+            <section className="panel full-panel">
+              <div className="panel-heading" style={{ flexWrap: 'wrap' }}>
+                <div>
+                  <h2>Session notes &amp; YouTube recordings</h2>
+                  <p>
+                    {isAdmin
+                      ? 'Share workshop notes, slides, PDFs, and YouTube session recordings with all members.'
+                      : 'Review workshop takeaways, download session notes, and watch recorded club sessions.'}
+                  </p>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                  <div className="filter-pills">
+                    {(['All', 'WORKSHOP', 'HANDS-ON', 'STUDY JAM', 'TECH TALK'] as const).map((tab) => (
+                      <button
+                        key={tab}
+                        type="button"
+                        className={`filter-pill ${sessionFilter === tab ? 'filter-pill-active' : ''}`}
+                        onClick={() => setSessionFilter(tab)}
+                      >
+                        {tab === 'All' ? 'All' : tab}
+                      </button>
+                    ))}
+                  </div>
+                  <label className="search-box">
+                    <Search size={14} />
+                    <input
+                      aria-label="Search session notes"
+                      placeholder="Find session or topic..."
+                      value={sessionSearch}
+                      onChange={(e) => setSessionSearch(e.target.value)}
+                    />
+                  </label>
+                  {isAdmin && (
+                    <button type="button" className="primary-button" onClick={openNewSessionModal}>
+                      <Plus size={14} /> Add session notes
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="session-grid">
+                {filteredSessions.length ? filteredSessions.map((item) => {
+                  const ytId = extractYouTubeId(item.youtubeUrl)
+                  const previewNotes = item.notes.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/\s+/g, ' ').trim()
+                  const formattedDate = item.sessionDate
+                    ? new Date(`${item.sessionDate}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
+                    : new Date(item.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
+                  return (
+                    <article className="session-card" key={item.id}>
+                      <div className="session-card-top">
+                        <span className="announcement-date">
+                          {formattedDate} · {item.topic}
+                        </span>
+                        {isAdmin && (
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={`Edit ${item.title}`}
+                              title="Edit session"
+                              onClick={() => openEditSessionModal(item)}
+                            >
+                              <Pencil size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-button"
+                              aria-label={`Delete ${item.title}`}
+                              title="Delete session"
+                              disabled={busyAction === `del-sess-${item.id}`}
+                              onClick={() => handleDeleteSessionNote(item)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {ytId && (
+                        <button
+                          type="button"
+                          className="session-thumb-btn"
+                          onClick={() => handleOpenSession(item)}
+                          aria-label={`Watch recording for ${item.title}`}
+                        >
+                          <img
+                            src={`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`}
+                            alt={`${item.title} video thumbnail`}
+                          />
+                          <span className="session-thumb-overlay">
+                            <PlayCircle size={20} /> Watch recording
+                          </span>
+                        </button>
+                      )}
+
+                      <button
+                        type="button"
+                        className="announcement-headline-btn"
+                        onClick={() => handleOpenSession(item)}
+                      >
+                        {item.title}
+                      </button>
+
+                      {item.speaker && (
+                        <span className="session-speaker-line">Speaker: {item.speaker}</span>
+                      )}
+
+                      {previewNotes ? (
+                        <p className="announcement-preview">{previewNotes}</p>
+                      ) : (
+                        <p className="announcement-preview" style={{ color: '#94a3b8', fontStyle: 'italic' }}>
+                          Open to view attached session resources and video recording.
+                        </p>
+                      )}
+
+                      <div className="session-card-links">
+                        {item.youtubeUrl && (
+                          <a className="outline-button session-yt-btn" href={item.youtubeUrl} target="_blank" rel="noopener noreferrer">
+                            <PlayCircle size={13} /> YouTube <ExternalLink size={11} />
+                          </a>
+                        )}
+                        {item.notesFile && (
+                          <a
+                            className="outline-button"
+                            href={`/api/sessions/file/${encodeURIComponent(item.notesFile)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                          >
+                            <Paperclip size={12} /> {item.notesFileName || 'Notes file'}
+                          </a>
+                        )}
+                        {item.notesUrl && (
+                          <a className="outline-button" href={item.notesUrl} target="_blank" rel="noopener noreferrer">
+                            <FileText size={12} /> Notes link <ExternalLink size={11} />
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="announcement-foot">
+                        <span>Posted by {item.authorName}</span>
+                        <button
+                          type="button"
+                          className="announcement-read-btn"
+                          onClick={() => handleOpenSession(item)}
+                        >
+                          Open notes
+                        </button>
+                      </div>
+                    </article>
+                  )
+                }) : (
+                  <p className="empty-events-note" style={{ gridColumn: '1 / -1' }}>
+                    {data.sessions.length === 0
+                      ? isAdmin
+                        ? 'No session notes yet. Click "Add session notes" to share your first workshop recap and YouTube recording.'
+                        : 'No session notes or recordings have been published yet.'
+                      : 'No sessions match your current filter.'}
+                  </p>
+                )}
+              </div>
+            </section>
+          )}
+
           {section === 'Projects' && (
             <>
               <div className="filter-bar" style={{ marginBottom: '14px', marginTop: 0 }}>
@@ -2876,6 +3219,253 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
           </div>
         </div>
       )}
+
+      {/* Add / Edit Session Notes Modal (Admin) */}
+      {sessionModalOpen && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="session-modal-title">
+          <form className="modal-card modal-card-wide" onSubmit={handleSaveSessionNote} noValidate>
+            <div className="modal-header">
+              <div>
+                <span className="eyebrow"><span className="eyebrow-line" /> SESSION LIBRARY</span>
+                <h3 id="session-modal-title">{editingSessionId ? 'Edit session notes' : 'Add session notes & recording'}</h3>
+              </div>
+              <button type="button" className="icon-button" aria-label="Close" onClick={() => setSessionModalOpen(false)}><X size={18} /></button>
+            </div>
+            <div className="modal-body">
+              <div className="modal-row-2">
+                <div className="modal-field">
+                  <label htmlFor="sess-topic">Session type</label>
+                  <select
+                    id="sess-topic"
+                    value={sessionTopicInput}
+                    onChange={(e) =>
+                      setSessionTopicInput(e.target.value as 'WORKSHOP' | 'HANDS-ON' | 'STUDY JAM' | 'TECH TALK' | 'COMMUNITY')
+                    }
+                  >
+                    <option value="WORKSHOP">WORKSHOP</option>
+                    <option value="HANDS-ON">HANDS-ON</option>
+                    <option value="STUDY JAM">STUDY JAM</option>
+                    <option value="TECH TALK">TECH TALK</option>
+                    <option value="COMMUNITY">COMMUNITY</option>
+                  </select>
+                </div>
+                <div className="modal-field">
+                  <label htmlFor="sess-date">Session date (optional)</label>
+                  <input
+                    id="sess-date"
+                    type="date"
+                    value={sessionDateInput}
+                    onChange={(e) => setSessionDateInput(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="modal-row-2">
+                <div className="modal-field">
+                  <label htmlFor="sess-title">Session title</label>
+                  <input
+                    id="sess-title"
+                    placeholder="e.g. Serverless APIs with AWS Lambda"
+                    value={sessionTitleInput}
+                    onChange={(e) => setSessionTitleInput(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="modal-field">
+                  <label htmlFor="sess-speaker">Speaker / Lead (optional)</label>
+                  <input
+                    id="sess-speaker"
+                    placeholder="e.g. Technical Lead"
+                    value={sessionSpeakerInput}
+                    onChange={(e) => setSessionSpeakerInput(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="modal-field">
+                <label htmlFor="sess-yt">YouTube link (optional)</label>
+                <input
+                  id="sess-yt"
+                  type="text"
+                  inputMode="url"
+                  placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/..."
+                  value={sessionYoutubeInput}
+                  onChange={(e) => setSessionYoutubeInput(e.target.value)}
+                />
+              </div>
+
+              <div className="modal-field">
+                <label htmlFor="sess-notes">Session notes &amp; takeaways (line breaks &amp; **bold** supported)</label>
+                <textarea
+                  id="sess-notes"
+                  rows={5}
+                  placeholder="Summarize key concepts covered, commands, architecture steps, or homework..."
+                  value={sessionNotesInput}
+                  onChange={(e) => setSessionNotesInput(e.target.value)}
+                />
+              </div>
+
+              <div className="modal-field">
+                <label htmlFor="sess-notes-url">External notes / slides link (optional)</label>
+                <input
+                  id="sess-notes-url"
+                  type="text"
+                  inputMode="url"
+                  placeholder="https://docs.google.com/... or Notion / GitHub link"
+                  value={sessionNotesUrlInput}
+                  onChange={(e) => setSessionNotesUrlInput(e.target.value)}
+                />
+              </div>
+
+              <div className="modal-field">
+                <label htmlFor="sess-notes-file">Upload notes / slides PDF (optional, up to 4 MB)</label>
+                <div className="file-upload-box">
+                  <label className="outline-button" style={{ cursor: 'pointer' }}>
+                    <FileUp size={14} />
+                    <span>{uploadingSessionFile ? 'Uploading…' : sessionNotesFileName ? 'Replace file' : 'Upload file'}</span>
+                    <input
+                      id="sess-notes-file"
+                      type="file"
+                      accept=".pdf,.ppt,.pptx,.doc,.docx,.txt,.md,.png,.jpg,.jpeg,.webp,.zip"
+                      className="sr-only"
+                      disabled={uploadingSessionFile}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0] ?? null
+                        void handleSessionFileUpload(file)
+                        e.target.value = ''
+                      }}
+                    />
+                  </label>
+                  {sessionNotesFile && (
+                    <div className="uploaded-file-pill">
+                      <a
+                        href={`/api/sessions/file/${encodeURIComponent(sessionNotesFile)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Paperclip size={12} /> {sessionNotesFileName || sessionNotesFile}
+                      </a>
+                      <button
+                        type="button"
+                        aria-label="Remove uploaded notes file"
+                        onClick={() => {
+                          setSessionNotesFile('')
+                          setSessionNotesFileName('')
+                        }}
+                      >
+                        <X size={13} />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {sessionFormError && <p className="auth-error" role="alert">{sessionFormError}</p>}
+            </div>
+            <div className="modal-actions">
+              <button type="button" className="outline-button" onClick={() => setSessionModalOpen(false)}>Cancel</button>
+              <button
+                type="submit"
+                className="primary-button"
+                disabled={busyAction === 'save-session' || uploadingSessionFile}
+              >
+                {busyAction === 'save-session' ? 'Saving…' : editingSessionId ? 'Save changes' : 'Publish session'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Session Reader & Video Modal */}
+      {activeSession && (() => {
+        const ytId = extractYouTubeId(activeSession.youtubeUrl)
+        const displayDate = activeSession.sessionDate
+          ? new Date(`${activeSession.sessionDate}T00:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
+          : new Date(activeSession.createdAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).toUpperCase()
+        return (
+          <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="read-sess-title" onClick={() => setActiveSession(null)}>
+            <div className="modal-card modal-card-wide" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <div>
+                  <span className="eyebrow">
+                    <span className="eyebrow-line" /> {displayDate} · {activeSession.topic}
+                  </span>
+                  <h3 id="read-sess-title">{activeSession.title}</h3>
+                  {activeSession.speaker && (
+                    <p className="modal-meta-line" style={{ color: '#64748b', marginTop: '4px' }}>
+                      Speaker: {activeSession.speaker}
+                    </p>
+                  )}
+                </div>
+                <button type="button" className="icon-button" aria-label="Close session" onClick={() => setActiveSession(null)}>
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="modal-body">
+                {ytId && (
+                  <div className="session-video-embed">
+                    <iframe
+                      src={`https://www.youtube-nocookie.com/embed/${ytId}`}
+                      title={activeSession.title}
+                      allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                      allowFullScreen
+                    />
+                  </div>
+                )}
+
+                {activeSession.notes && (
+                  <div className="announcement-full-body">{renderFormattedText(activeSession.notes)}</div>
+                )}
+
+                {(activeSession.youtubeUrl || activeSession.notesUrl || activeSession.notesFile) && (
+                  <div className="session-card-links">
+                    {activeSession.youtubeUrl && (
+                      <a className="outline-button session-yt-btn" href={activeSession.youtubeUrl} target="_blank" rel="noopener noreferrer">
+                        <PlayCircle size={14} /> Watch on YouTube <ExternalLink size={12} />
+                      </a>
+                    )}
+                    {activeSession.notesFile && (
+                      <a
+                        className="outline-button"
+                        href={`/api/sessions/file/${encodeURIComponent(activeSession.notesFile)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <Paperclip size={13} /> Download / Open {activeSession.notesFileName || 'notes file'}
+                      </a>
+                    )}
+                    {activeSession.notesUrl && (
+                      <a className="outline-button" href={activeSession.notesUrl} target="_blank" rel="noopener noreferrer">
+                        <FileText size={13} /> Open notes link <ExternalLink size={12} />
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                <p className="modal-meta-line" style={{ color: '#64748b' }}>
+                  Posted by {activeSession.authorName}
+                </p>
+              </div>
+              <div className="modal-actions">
+                {isAdmin && (
+                  <button
+                    type="button"
+                    className="outline-button"
+                    onClick={() => {
+                      const target = activeSession
+                      setActiveSession(null)
+                      openEditSessionModal(target)
+                    }}
+                  >
+                    <Pencil size={13} /> Edit
+                  </button>
+                )}
+                <button type="button" className="primary-button" onClick={() => setActiveSession(null)}>Close</button>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Profile & Settings Modal */}
       {settingsOpen && (

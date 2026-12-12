@@ -186,6 +186,22 @@ export interface ClubAnnouncement {
   createdAt: string
 }
 
+export interface ClubSessionNote {
+  id: string
+  topic: string
+  title: string
+  sessionDate: string
+  speaker: string
+  notes: string
+  youtubeUrl: string
+  notesUrl: string
+  notesFile: string
+  notesFileName: string
+  authorId: string
+  authorName: string
+  createdAt: string
+}
+
 export interface ClubNotification {
   id: string
   title: string
@@ -231,6 +247,7 @@ export interface PortalDataPayload {
   leaderboard: LeaderboardEntry[]
   members: LeaderboardEntry[]
   announcements: ClubAnnouncement[]
+  sessions: ClubSessionNote[]
   notifications: ClubNotification[]
   analytics: ClubAnalytics
 }

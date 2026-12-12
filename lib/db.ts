@@ -231,6 +231,21 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS session_notes (
+      id TEXT PRIMARY KEY,
+      topic TEXT NOT NULL DEFAULT 'WORKSHOP',
+      title TEXT NOT NULL,
+      session_date TEXT NOT NULL DEFAULT '',
+      speaker TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      youtube_url TEXT NOT NULL DEFAULT '',
+      notes_url TEXT NOT NULL DEFAULT '',
+      notes_file TEXT NOT NULL DEFAULT '',
+      notes_file_name TEXT NOT NULL DEFAULT '',
+      author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS notifications (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -270,6 +285,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON notifications (user_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_point_ledger_user_created ON point_ledger (user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_projects_created ON projects (featured DESC, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_session_notes_created ON session_notes (created_at DESC);
   `)
 }
 
@@ -421,6 +437,22 @@ function initSqliteSchema(db: import('node:sqlite').DatabaseSync) {
       category TEXT NOT NULL,
       title TEXT NOT NULL,
       body TEXT NOT NULL,
+      author_id TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
+    CREATE TABLE IF NOT EXISTS session_notes (
+      id TEXT PRIMARY KEY,
+      topic TEXT NOT NULL DEFAULT 'WORKSHOP',
+      title TEXT NOT NULL,
+      session_date TEXT NOT NULL DEFAULT '',
+      speaker TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      youtube_url TEXT NOT NULL DEFAULT '',
+      notes_url TEXT NOT NULL DEFAULT '',
+      notes_file TEXT NOT NULL DEFAULT '',
+      notes_file_name TEXT NOT NULL DEFAULT '',
       author_id TEXT NOT NULL,
       created_at TEXT NOT NULL,
       FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE CASCADE
