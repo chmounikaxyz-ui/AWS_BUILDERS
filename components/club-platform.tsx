@@ -192,7 +192,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const [chatMobileThreadOpen, setChatMobileThreadOpen] = useState(false)
   const [chatSearch, setChatSearch] = useState('')
   const [chatDraft, setChatDraft] = useState('')
-  const chatEndRef = useRef<HTMLDivElement | null>(null)
+  const chatHistoryRef = useRef<HTMLDivElement | null>(null)
   const [exploreMemberId, setExploreMemberId] = useState<string | null>(null)
   const [reviewChallengeId, setReviewChallengeId] = useState<string | null>(null)
 
@@ -311,8 +311,8 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   }, [data.messages, data.user.id, activeChatUserId])
 
   useEffect(() => {
-    if (section === 'Messages' && activeChatUserId) {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    if (section === 'Messages' && activeChatUserId && chatHistoryRef.current) {
+      chatHistoryRef.current.scrollTop = chatHistoryRef.current.scrollHeight
     }
   }, [section, activeChatUserId, activeThreadMessages.length])
 
@@ -1396,7 +1396,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
 
       {mobileNav && <button type="button" className="mobile-scrim" aria-label="Close navigation" onClick={() => setMobileNav(false)} />}
 
-      <section className="main-area">
+      <section className={`main-area ${section === 'Messages' ? 'main-area-messages' : ''}`}>
         <header className="topbar">
           <div className="topbar-left">
             <button type="button" className="mobile-menu icon-button" aria-label="Open navigation" onClick={() => setMobileNav(true)}>
@@ -1664,20 +1664,22 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
           </div>
         </header>
 
-        <div className="page-content">
-          <div className="page-heading">
-            <div>
-              <div className="eyebrow"><span className="eyebrow-line" /> {isAdmin ? 'CLUB LEAD CONSOLE' : 'MEMBER PORTAL'}</div>
-              <h1>{pageTitle}</h1>
-              <p>
-                {section === 'Overview'
-                  ? isAdmin
-                    ? 'Manage challenges, review member work, host events, and guide the community.'
-                    : 'A little progress, consistently. Here’s where your curiosity is taking you.'
-                  : `Manage and explore ${section.toLowerCase()} in your Builders Club workspace.`}
-              </p>
+        <div className={`page-content ${section === 'Messages' ? 'page-content-messages' : ''}`}>
+          {section !== 'Messages' && (
+            <div className="page-heading">
+              <div>
+                <div className="eyebrow"><span className="eyebrow-line" /> {isAdmin ? 'CLUB LEAD CONSOLE' : 'MEMBER PORTAL'}</div>
+                <h1>{pageTitle}</h1>
+                <p>
+                  {section === 'Overview'
+                    ? isAdmin
+                      ? 'Manage challenges, review member work, host events, and guide the community.'
+                      : 'A little progress, consistently. Here’s where your curiosity is taking you.'
+                    : `Manage and explore ${section.toLowerCase()} in your Builders Club workspace.`}
+                </p>
+              </div>
             </div>
-          </div>
+          )}
 
           {section === 'Overview' && (
             <>
@@ -2869,7 +2871,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                         </button>
                       </div>
 
-                      <div className="messages-history">
+                      <div className="messages-history" ref={chatHistoryRef}>
                         {activeThreadMessages.length ? activeThreadMessages.map((msg) => {
                           const isMine = msg.senderId === data.user.id
                           return (
@@ -2908,7 +2910,6 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                             <p>Ask about projects, study jams, or team up for an upcoming club event.</p>
                           </div>
                         )}
-                        <div ref={chatEndRef} />
                       </div>
 
                       <form className="messages-composer" onSubmit={handleSendMessage}>
@@ -2979,10 +2980,12 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
             </section>
           )}
 
-          <footer className="page-footer">
-            <span>© 2026 AWS Builders Club <span className="footer-sep">·</span> Independent student community</span>
-            <span className="footer-right"><Globe2 size={13} /> Not affiliated with or endorsed by Amazon Web Services.</span>
-          </footer>
+          {section !== 'Messages' && (
+            <footer className="page-footer">
+              <span>© 2026 AWS Builders Club <span className="footer-sep">·</span> Independent student community</span>
+              <span className="footer-right"><Globe2 size={13} /> Not affiliated with or endorsed by Amazon Web Services.</span>
+            </footer>
+          )}
         </div>
       </section>
 
