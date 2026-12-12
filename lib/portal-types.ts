@@ -51,6 +51,7 @@ export interface ClubUserProfile {
   bio: string
   githubUrl: string
   linkedinUrl: string
+  awsBuilderUrl: string
   avatarColor: string
   avatarId: AvatarPresetId
   avatarUrl: string
@@ -166,6 +167,7 @@ export interface LeaderboardEntry {
   clubTitle: ClubTitle
   githubUrl?: string
   linkedinUrl?: string
+  awsBuilderUrl?: string
   bio?: string
   followerCount?: number
   followingCount?: number
@@ -211,6 +213,15 @@ export interface ClubNotification {
   createdAt: string
 }
 
+export interface DirectMessageItem {
+  id: string
+  senderId: string
+  recipientId: string
+  body: string
+  isRead: boolean
+  createdAt: string
+}
+
 export interface MonthlyParticipationPoint {
   label: string
   count: number
@@ -248,6 +259,7 @@ export interface PortalDataPayload {
   members: LeaderboardEntry[]
   announcements: ClubAnnouncement[]
   sessions: ClubSessionNote[]
+  messages: DirectMessageItem[]
   notifications: ClubNotification[]
   analytics: ClubAnalytics
 }

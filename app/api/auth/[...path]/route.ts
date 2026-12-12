@@ -192,8 +192,8 @@ async function handleLocalPost(request: Request, subpath: string) {
     const batch = parsed.data.batch || 'Batch 2026'
 
     await db.run(
-      `INSERT INTO users (id, email, name, password_hash, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, 'cloud-architect', '', 0, '[]', ?)`,
+      `INSERT INTO users (id, email, name, password_hash, role, club_title, department, batch, bio, github_url, linkedin_url, aws_builder_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?, 'cloud-architect', '', 0, '[]', ?)`,
       userId,
       email,
       parsed.data.name,

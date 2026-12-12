@@ -108,6 +108,7 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       bio TEXT NOT NULL DEFAULT '',
       github_url TEXT NOT NULL DEFAULT '',
       linkedin_url TEXT NOT NULL DEFAULT '',
+      aws_builder_url TEXT NOT NULL DEFAULT '',
       avatar_color TEXT NOT NULL DEFAULT 'avatar-orange',
       avatar_id TEXT NOT NULL DEFAULT 'cloud-architect',
       avatar_url TEXT NOT NULL DEFAULT '',
@@ -256,6 +257,15 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
       created_at TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS direct_messages (
+      id TEXT PRIMARY KEY,
+      sender_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      recipient_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      body TEXT NOT NULL,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL
+    );
+
     CREATE TABLE IF NOT EXISTS point_ledger (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -286,6 +296,10 @@ async function initPostgresSchema(pool: Pool): Promise<void> {
     CREATE INDEX IF NOT EXISTS idx_point_ledger_user_created ON point_ledger (user_id, created_at);
     CREATE INDEX IF NOT EXISTS idx_projects_created ON projects (featured DESC, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_session_notes_created ON session_notes (created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_direct_messages_recipient ON direct_messages (recipient_id, is_read, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_direct_messages_sender ON direct_messages (sender_id, recipient_id, created_at);
+
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS aws_builder_url TEXT NOT NULL DEFAULT '';
   `)
 }
 
@@ -306,6 +320,7 @@ function initSqliteSchema(db: import('node:sqlite').DatabaseSync) {
       bio TEXT NOT NULL DEFAULT '',
       github_url TEXT NOT NULL DEFAULT '',
       linkedin_url TEXT NOT NULL DEFAULT '',
+      aws_builder_url TEXT NOT NULL DEFAULT '',
       avatar_color TEXT NOT NULL DEFAULT 'avatar-orange',
       avatar_id TEXT NOT NULL DEFAULT 'cloud-architect',
       avatar_url TEXT NOT NULL DEFAULT '',
@@ -469,6 +484,17 @@ function initSqliteSchema(db: import('node:sqlite').DatabaseSync) {
       FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
     );
 
+    CREATE TABLE IF NOT EXISTS direct_messages (
+      id TEXT PRIMARY KEY,
+      sender_id TEXT NOT NULL,
+      recipient_id TEXT NOT NULL,
+      body TEXT NOT NULL,
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (sender_id) REFERENCES users(id) ON DELETE CASCADE,
+      FOREIGN KEY (recipient_id) REFERENCES users(id) ON DELETE CASCADE
+    );
+
     CREATE TABLE IF NOT EXISTS point_ledger (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -510,6 +536,9 @@ function initSqliteSchema(db: import('node:sqlite').DatabaseSync) {
   }
   if (!userCols.some((c) => c.name === 'linkedin_url')) {
     db.exec(`ALTER TABLE users ADD COLUMN linkedin_url TEXT NOT NULL DEFAULT ''`)
+  }
+  if (!userCols.some((c) => c.name === 'aws_builder_url')) {
+    db.exec(`ALTER TABLE users ADD COLUMN aws_builder_url TEXT NOT NULL DEFAULT ''`)
   }
 
   const actCols = db.prepare('PRAGMA table_info(activities)').all() as Array<{ name: string }>

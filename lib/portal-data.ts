@@ -11,6 +11,7 @@ import {
   ClubNotification,
   ClubProject,
   ClubSessionNote,
+  DirectMessageItem,
   LeaderboardEntry,
   LeaderboardPeriod,
   MonthlyParticipationPoint,
@@ -138,7 +139,7 @@ export async function getPublicProjects(): Promise<ClubProject[]> {
 export async function getPortalData(userId: string, period: LeaderboardPeriod = 'This week'): Promise<PortalDataPayload | null> {
   const db = await getDb()
   const userRow = await db.get<Record<string, unknown>>(
-    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
+    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, aws_builder_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
     userId,
   )
 
@@ -300,6 +301,7 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     weeklyActivityRows,
     announcementRows,
     sessionRows,
+    messageRows,
     notifRows,
     totalRsvpsRow,
     totalCompletedRow,
@@ -309,23 +311,23 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     cutoff
       ? db.all<Record<string, unknown>>(
           `SELECT
-             u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at,
+             u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.aws_builder_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at,
              COALESCE(SUM(CASE WHEN pl.created_at >= ? THEN pl.points ELSE 0 END), 0) AS period_points,
              COALESCE(SUM(pl.points), 0) AS all_points
            FROM users u
            LEFT JOIN point_ledger pl ON pl.user_id = u.id
-           GROUP BY u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at
+           GROUP BY u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.aws_builder_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at
            ORDER BY period_points DESC, all_points DESC, u.created_at ASC`,
           cutoff,
         )
       : db.all<Record<string, unknown>>(
           `SELECT
-             u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at,
+             u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.aws_builder_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at,
              COALESCE(SUM(pl.points), 0) AS period_points,
              COALESCE(SUM(pl.points), 0) AS all_points
            FROM users u
            LEFT JOIN point_ledger pl ON pl.user_id = u.id
-           GROUP BY u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at
+           GROUP BY u.id, u.name, u.department, u.batch, u.bio, u.github_url, u.linkedin_url, u.aws_builder_url, u.avatar_color, u.avatar_id, u.avatar_url, u.role, u.club_title, u.created_at
            ORDER BY period_points DESC, u.created_at ASC`,
         ),
     db.all<{ user_id: string; pts: number | string }>(
@@ -347,6 +349,15 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
       JOIN users u ON u.id = s.author_id
       ORDER BY CASE WHEN s.session_date != '' THEN s.session_date ELSE s.created_at END DESC, s.created_at DESC
     `),
+    db.all<Record<string, unknown>>(
+      `SELECT id, sender_id, recipient_id, body, is_read, created_at
+       FROM direct_messages
+       WHERE sender_id = ? OR recipient_id = ?
+       ORDER BY created_at DESC
+       LIMIT 500`,
+      userId,
+      userId,
+    ),
     db.all<Record<string, unknown>>(
       `SELECT id, title, message, link_section, is_read, created_at
        FROM notifications
@@ -405,6 +416,7 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
         clubTitle: normalizeClubTitle(row.club_title, role),
         githubUrl: String(row.github_url ?? ''),
         linkedinUrl: String(row.linkedin_url ?? ''),
+        awsBuilderUrl: String(row.aws_builder_url ?? ''),
         followerCount: followerCountMap.get(uid) ?? 0,
         followingCount: followingCountMap.get(uid) ?? 0,
         isFollowing: myFollowingSet.has(uid),
@@ -449,6 +461,17 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     authorName: String(r.author_name ?? 'Club Lead'),
     createdAt: String(r.created_at),
   }))
+
+  const messages: DirectMessageItem[] = messageRows
+    .map((r) => ({
+      id: String(r.id),
+      senderId: String(r.sender_id),
+      recipientId: String(r.recipient_id),
+      body: String(r.body),
+      isRead: Number(r.is_read ?? 0) === 1,
+      createdAt: String(r.created_at),
+    }))
+    .reverse()
 
   const notifications: ClubNotification[] = notifRows.map((r) => ({
     id: String(r.id),
@@ -511,6 +534,7 @@ export async function getPortalData(userId: string, period: LeaderboardPeriod = 
     members,
     announcements,
     sessions,
+    messages,
     notifications,
     analytics: {
       totalMembers: members.length,

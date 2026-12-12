@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import SignOutButton from '@/components/sign-out-button'
@@ -16,20 +16,21 @@ import {
   type ClubChallenge,
   type ClubProject,
   type ClubSessionNote,
+  type DirectMessageItem,
   type LeaderboardEntry,
   type LeaderboardPeriod,
   type PortalDataPayload,
   type PortalEventItem,
 } from '@/lib/portal-types'
 import {
-  Activity, ArrowRight, ArrowUpRight, Award, Bell, BookOpen, CalendarDays,
+  Activity, ArrowLeft, ArrowRight, ArrowUpRight, Award, Bell, BookOpen, CalendarDays,
   Check, ChevronDown, CircleHelp, Cloud, Code2, Crown, ExternalLink, Eye, FileText, FileUp,
   FolderKanban, Gauge, Globe2, Heart, LayoutDashboard, LoaderCircle,
-  MapPin, Menu, MoreHorizontal, Paperclip, Pencil, PlayCircle, Plus, Search, Settings2, Sparkles,
+  MapPin, Menu, MessageSquare, MoreHorizontal, Paperclip, Pencil, PlayCircle, Plus, Search, Send, Settings2, Sparkles,
   Star, Trash2, Trophy, UserCheck, UserPlus, Users, Video, X, LogOut,
 } from 'lucide-react'
 
-type Section = 'Overview' | 'Activities' | 'Events' | 'Sessions' | 'Projects' | 'Leaderboard' | 'Announcements' | 'Members' | 'Analytics'
+type Section = 'Overview' | 'Activities' | 'Events' | 'Sessions' | 'Projects' | 'Leaderboard' | 'Announcements' | 'Members' | 'Messages' | 'Analytics'
 
 const iconMap = {
   cloud: Cloud,
@@ -187,6 +188,11 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const [sessionNotesFileName, setSessionNotesFileName] = useState('')
   const [uploadingSessionFile, setUploadingSessionFile] = useState(false)
   const [sessionFormError, setSessionFormError] = useState('')
+  const [activeChatUserId, setActiveChatUserId] = useState<string | null>(null)
+  const [chatMobileThreadOpen, setChatMobileThreadOpen] = useState(false)
+  const [chatSearch, setChatSearch] = useState('')
+  const [chatDraft, setChatDraft] = useState('')
+  const chatEndRef = useRef<HTMLDivElement | null>(null)
   const [exploreMemberId, setExploreMemberId] = useState<string | null>(null)
   const [reviewChallengeId, setReviewChallengeId] = useState<string | null>(null)
 
@@ -197,6 +203,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
   const [profileBio, setProfileBio] = useState(initialData.user.bio)
   const [profileGithub, setProfileGithub] = useState(initialData.user.githubUrl)
   const [profileLinkedin, setProfileLinkedin] = useState(initialData.user.linkedinUrl)
+  const [profileAwsBuilder, setProfileAwsBuilder] = useState(initialData.user.awsBuilderUrl)
   const [profileColor, setProfileColor] = useState(initialData.user.avatarColor)
   const [profileAvatarId, setProfileAvatarId] = useState<AvatarPresetId>(initialData.user.avatarId)
   const [profileAvatarUrl, setProfileAvatarUrl] = useState(initialData.user.avatarUrl)
@@ -242,13 +249,72 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
         void refreshPortal(period)
       }
     }
-    const timer = window.setInterval(refreshIfVisible, 15000)
+    const timer = window.setInterval(refreshIfVisible, section === 'Messages' ? 5000 : 15000)
     window.addEventListener('focus', refreshIfVisible)
     return () => {
       window.clearInterval(timer)
       window.removeEventListener('focus', refreshIfVisible)
     }
-  }, [period])
+  }, [period, section])
+
+  const unreadMessagesCount = useMemo(
+    () => data.messages.filter((m) => m.recipientId === data.user.id && !m.isRead).length,
+    [data.messages, data.user.id],
+  )
+
+  const unreadMessagesByPartner = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const m of data.messages) {
+      if (m.recipientId === data.user.id && !m.isRead) {
+        map.set(m.senderId, (map.get(m.senderId) ?? 0) + 1)
+      }
+    }
+    return map
+  }, [data.messages, data.user.id])
+
+  const lastMessageByPartner = useMemo(() => {
+    const map = new Map<string, DirectMessageItem>()
+    for (const m of data.messages) {
+      const partnerId = m.senderId === data.user.id ? m.recipientId : m.senderId
+      map.set(partnerId, m)
+    }
+    return map
+  }, [data.messages, data.user.id])
+
+  const chatPartners = useMemo(() => {
+    const q = chatSearch.trim().toLowerCase()
+    return data.members
+      .filter((m) => m.userId !== data.user.id)
+      .filter((m) => (!q ? true : `${m.name} ${m.dept} ${m.batch} ${m.clubTitle}`.toLowerCase().includes(q)))
+      .sort((a, b) => {
+        const unreadDiff = (unreadMessagesByPartner.get(b.userId) ?? 0) - (unreadMessagesByPartner.get(a.userId) ?? 0)
+        if (unreadDiff !== 0) return unreadDiff
+        const timeA = lastMessageByPartner.get(a.userId)?.createdAt ?? ''
+        const timeB = lastMessageByPartner.get(b.userId)?.createdAt ?? ''
+        if (timeA !== timeB) return timeB.localeCompare(timeA)
+        return a.name.localeCompare(b.name)
+      })
+  }, [data.members, data.user.id, chatSearch, unreadMessagesByPartner, lastMessageByPartner])
+
+  const activeChatPartner = useMemo(
+    () => (activeChatUserId ? data.members.find((m) => m.userId === activeChatUserId) ?? null : null),
+    [data.members, activeChatUserId],
+  )
+
+  const activeThreadMessages = useMemo(() => {
+    if (!activeChatUserId) return []
+    return data.messages.filter(
+      (m) =>
+        (m.senderId === data.user.id && m.recipientId === activeChatUserId) ||
+        (m.senderId === activeChatUserId && m.recipientId === data.user.id),
+    )
+  }, [data.messages, data.user.id, activeChatUserId])
+
+  useEffect(() => {
+    if (section === 'Messages' && activeChatUserId) {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    }
+  }, [section, activeChatUserId, activeThreadMessages.length])
 
   async function cyclePeriod() {
     const nextPeriod: LeaderboardPeriod =
@@ -266,6 +332,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
     { label: 'Leaderboard', icon: Trophy },
     { label: 'Announcements', icon: Bell },
     { label: 'Members', icon: Users },
+    { label: 'Messages', icon: MessageSquare },
     { label: 'Analytics', icon: Gauge, adminOnly: true },
   ]
   const visibleNav = navItems.filter((item) => !item.adminOnly || isAdmin)
@@ -955,6 +1022,79 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
     void markSectionNotificationsRead('Sessions')
   }
 
+  async function markChatRead(partnerId: string) {
+    const partner = data.members.find((m) => m.userId === partnerId)
+    const hasUnread = data.messages.some(
+      (m) => m.senderId === partnerId && m.recipientId === data.user.id && !m.isRead,
+    )
+    if (!hasUnread) return
+    setData((prev) => ({
+      ...prev,
+      messages: prev.messages.map((m) =>
+        m.senderId === partnerId && m.recipientId === prev.user.id ? { ...m, isRead: true } : m,
+      ),
+      notifications: partner
+        ? prev.notifications.map((n) =>
+            n.linkSection === 'Messages' && n.title === `New message from ${partner.name}`
+              ? { ...n, isRead: true }
+              : n,
+          )
+        : prev.notifications,
+    }))
+    await fetch('/api/messages', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ partnerId }),
+    })
+  }
+
+  function openChatWithMember(userId: string) {
+    if (!userId || userId === data.user.id) return
+    setActiveChatUserId(userId)
+    setChatMobileThreadOpen(true)
+    setExploreMemberId(null)
+    setNotifOpen(false)
+    setSection('Messages')
+    void markChatRead(userId)
+  }
+
+  async function handleSendMessage(event?: FormEvent) {
+    if (event) event.preventDefault()
+    if (!activeChatUserId) return
+    const text = chatDraft.trim()
+    if (!text) return
+
+    setBusyAction('send-message')
+    try {
+      const res = await fetch('/api/messages', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ recipientId: activeChatUserId, body: text }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        notify(payload.error || 'Could not send message.', 'error')
+        return
+      }
+      setChatDraft('')
+      await refreshPortal()
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
+  async function handleDeleteMessage(messageId: string) {
+    setBusyAction(`del-msg-${messageId}`)
+    try {
+      const res = await fetch(`/api/messages?id=${encodeURIComponent(messageId)}`, { method: 'DELETE' })
+      if (res.ok) {
+        await refreshPortal()
+      }
+    } finally {
+      setBusyAction(null)
+    }
+  }
+
   async function handleSaveProfile(event: FormEvent) {
     event.preventDefault()
     setBusyAction('profile')
@@ -969,6 +1109,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
           bio: profileBio,
           githubUrl: profileGithub,
           linkedinUrl: profileLinkedin,
+          awsBuilderUrl: profileAwsBuilder,
           avatarColor: profileColor,
           avatarId: profileAvatarId,
           avatarUrl: profileAvatarUrl,
@@ -976,7 +1117,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
       })
       if (!res.ok) {
         const err = await res.json().catch(() => ({}))
-        notify(err.error || 'Could not save profile.')
+        notify(err.error || 'Could not save profile.', 'error')
         return
       }
       await refreshPortal()
@@ -1059,6 +1200,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
     setProfileBio(data.user.bio)
     setProfileGithub(data.user.githubUrl)
     setProfileLinkedin(data.user.linkedinUrl)
+    setProfileAwsBuilder(data.user.awsBuilderUrl)
     setProfileColor(data.user.avatarColor)
     setProfileAvatarId(data.user.avatarId)
     setProfileAvatarUrl(data.user.avatarUrl)
@@ -1201,14 +1343,29 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
               onClick={() => {
                 setSection(label)
                 setMobileNav(false)
-                if (label !== 'Announcements') {
+                if (label === 'Messages') {
+                  setChatMobileThreadOpen(false)
+                  if (!activeChatUserId && chatPartners.length > 0) {
+                    const firstId = chatPartners[0].userId
+                    setActiveChatUserId(firstId)
+                    void markChatRead(firstId)
+                  }
+                } else if (label !== 'Announcements') {
                   void markSectionNotificationsRead(label)
                 }
               }}
             >
               <Icon size={17} />
               <span>{label}</span>
-              {unreadBySection.has(label) && <span className="nav-dot" />}
+              {label === 'Messages' ? (
+                unreadMessagesCount > 0 ? (
+                  <span className="nav-badge">{unreadMessagesCount}</span>
+                ) : (
+                  unreadBySection.has('Messages') && <span className="nav-dot" />
+                )
+              ) : (
+                unreadBySection.has(label) && <span className="nav-dot" />
+              )}
             </button>
           ))}
         </nav>
@@ -1472,6 +1629,14 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                         className="notif-item"
                         onClick={() => {
                           void handleMarkNotificationsRead(n.id)
+                          if (n.linkSection === 'Messages' && n.title.startsWith('New message from ')) {
+                            const senderName = n.title.replace('New message from ', '')
+                            const sender = data.members.find((m) => m.name === senderName)
+                            if (sender) {
+                              openChatWithMember(sender.userId)
+                              return
+                            }
+                          }
                           setSection((n.linkSection as Section) || 'Overview')
                           setNotifOpen(false)
                         }}
@@ -2526,6 +2691,19 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                             LinkedIn · Not added
                           </span>
                         )}
+                        {person.awsBuilderUrl ? (
+                          <a className="outline-button" style={{ padding: '4px 9px', fontSize: '11px' }} href={person.awsBuilderUrl} target="_blank" rel="noopener noreferrer">
+                            AWS Builder <ExternalLink size={11} />
+                          </a>
+                        ) : isMe ? (
+                          <button type="button" className="outline-button outline-button-muted" style={{ padding: '4px 9px', fontSize: '11px', cursor: 'pointer' }} onClick={() => openProfileModal(false)}>
+                            + AWS Builder
+                          </button>
+                        ) : (
+                          <span className="outline-button outline-button-muted" style={{ padding: '4px 9px', fontSize: '11px' }} title="Member hasn't added AWS Builder Center link yet">
+                            AWS Builder · Not added
+                          </span>
+                        )}
                       </div>
                       <div className="member-connect-actions" style={{ marginTop: 'auto', marginBottom: 0, paddingTop: '14px' }}>
                         {!isMe && (
@@ -2543,6 +2721,16 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                                 : <><UserPlus size={13} /> Follow</>}
                           </button>
                         )}
+                        {!isMe && (
+                          <button
+                            type="button"
+                            className="outline-button"
+                            style={{ padding: '6px 12px', minHeight: '32px', fontSize: '12px' }}
+                            onClick={() => openChatWithMember(person.userId)}
+                          >
+                            <MessageSquare size={13} /> Message
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="outline-button"
@@ -2557,6 +2745,203 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                 }) : (
                   <p className="empty-events-note" style={{ gridColumn: '1 / -1' }}>No builders match your current filter.</p>
                 )}
+              </div>
+            </section>
+          )}
+
+          {section === 'Messages' && (
+            <section className="panel full-panel messages-shell">
+              <div className={`messages-layout ${chatMobileThreadOpen ? 'messages-thread-open' : ''}`}>
+                <aside className="messages-sidebar" aria-label="Member conversations">
+                  <div className="messages-sidebar-head">
+                    <div>
+                      <h2>Direct messages</h2>
+                      <p>Chat 1-on-1 with club builders and leads.</p>
+                    </div>
+                  </div>
+                  <label className="search-box messages-search">
+                    <Search size={14} />
+                    <input
+                      aria-label="Search members to message"
+                      placeholder="Search members..."
+                      value={chatSearch}
+                      onChange={(e) => setChatSearch(e.target.value)}
+                    />
+                  </label>
+                  <div className="messages-thread-list">
+                    {chatPartners.length ? chatPartners.map((person) => {
+                      const lastMsg = lastMessageByPartner.get(person.userId)
+                      const unread = unreadMessagesByPartner.get(person.userId) ?? 0
+                      const isSelected = activeChatUserId === person.userId
+                      const previewPrefix = lastMsg
+                        ? lastMsg.senderId === data.user.id
+                          ? 'You: '
+                          : ''
+                        : ''
+                      return (
+                        <button
+                          key={person.userId}
+                          type="button"
+                          className={`messages-thread-item ${isSelected ? 'messages-thread-active' : ''} ${unread > 0 ? 'messages-thread-unread' : ''}`}
+                          onClick={() => {
+                            setActiveChatUserId(person.userId)
+                            setChatMobileThreadOpen(true)
+                            void markChatRead(person.userId)
+                          }}
+                        >
+                          <MemberAvatar
+                            initials={person.initials}
+                            tone={person.color}
+                            size="avatar-md"
+                            avatarId={person.avatarId}
+                            avatarUrl={person.avatarUrl}
+                          />
+                          <div className="messages-thread-copy">
+                            <div className="messages-thread-top">
+                              <strong>{person.name}</strong>
+                              {lastMsg && (
+                                <small>
+                                  {new Date(lastMsg.createdAt).toLocaleTimeString('en-US', {
+                                    hour: 'numeric',
+                                    minute: '2-digit',
+                                  })}
+                                </small>
+                              )}
+                            </div>
+                            <div className="messages-thread-sub">
+                              <span>
+                                {lastMsg
+                                  ? `${previewPrefix}${lastMsg.body.replace(/\s+/g, ' ')}`
+                                  : `${person.clubTitle} · ${person.dept}`}
+                              </span>
+                              {unread > 0 && <i className="messages-unread-pill">{unread}</i>}
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    }) : (
+                      <p className="empty-events-note">No members found.</p>
+                    )}
+                  </div>
+                </aside>
+
+                <div className="messages-main">
+                  {activeChatPartner ? (
+                    <>
+                      <div className="messages-main-head">
+                        <div className="messages-main-user">
+                          <button
+                            type="button"
+                            className="icon-button messages-back-btn"
+                            aria-label="Back to conversations"
+                            onClick={() => setChatMobileThreadOpen(false)}
+                          >
+                            <ArrowLeft size={17} />
+                          </button>
+                          <button
+                            type="button"
+                            className="messages-partner-btn"
+                            onClick={() => setExploreMemberId(activeChatPartner.userId)}
+                          >
+                            <MemberAvatar
+                              initials={activeChatPartner.initials}
+                              tone={activeChatPartner.color}
+                              size="avatar-md"
+                              avatarId={activeChatPartner.avatarId}
+                              avatarUrl={activeChatPartner.avatarUrl}
+                            />
+                            <span>
+                              <strong>{activeChatPartner.name}</strong>
+                              <small>{activeChatPartner.clubTitle} · {activeChatPartner.dept}</small>
+                            </span>
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          className={activeChatPartner.isFollowing ? 'outline-button follow-active' : 'outline-button'}
+                          style={{ padding: '6px 12px', fontSize: '12px' }}
+                          disabled={busyAction === `follow-${activeChatPartner.userId}`}
+                          onClick={() => handleToggleFollow(activeChatPartner)}
+                        >
+                          {activeChatPartner.isFollowing
+                            ? <><UserCheck size={13} /> Following</>
+                            : <><UserPlus size={13} /> Follow</>}
+                        </button>
+                      </div>
+
+                      <div className="messages-history">
+                        {activeThreadMessages.length ? activeThreadMessages.map((msg) => {
+                          const isMine = msg.senderId === data.user.id
+                          return (
+                            <div key={msg.id} className={`chat-bubble-row ${isMine ? 'chat-bubble-mine' : 'chat-bubble-theirs'}`}>
+                              <div className="chat-bubble">
+                                <p>{msg.body}</p>
+                                <div className="chat-bubble-meta">
+                                  <span>
+                                    {new Date(msg.createdAt).toLocaleString('en-US', {
+                                      month: 'short',
+                                      day: 'numeric',
+                                      hour: 'numeric',
+                                      minute: '2-digit',
+                                    })}
+                                  </span>
+                                  {isMine && (
+                                    <button
+                                      type="button"
+                                      className="chat-delete-btn"
+                                      aria-label="Delete message"
+                                      title="Delete message"
+                                      disabled={busyAction === `del-msg-${msg.id}`}
+                                      onClick={() => handleDeleteMessage(msg.id)}
+                                    >
+                                      <Trash2 size={11} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          )
+                        }) : (
+                          <div className="messages-empty-state">
+                            <MessageSquare size={26} />
+                            <strong>Start a conversation with {activeChatPartner.name}</strong>
+                            <p>Ask about projects, study jams, or team up for an upcoming club event.</p>
+                          </div>
+                        )}
+                        <div ref={chatEndRef} />
+                      </div>
+
+                      <form className="messages-composer" onSubmit={handleSendMessage}>
+                        <textarea
+                          rows={2}
+                          aria-label={`Message ${activeChatPartner.name}`}
+                          placeholder={`Message ${activeChatPartner.name}... (Press Enter to send)`}
+                          value={chatDraft}
+                          onChange={(e) => setChatDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' && !e.shiftKey) {
+                              e.preventDefault()
+                              void handleSendMessage()
+                            }
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className="primary-button"
+                          disabled={busyAction === 'send-message' || !chatDraft.trim()}
+                        >
+                          <Send size={14} /> {busyAction === 'send-message' ? 'Sending…' : 'Send'}
+                        </button>
+                      </form>
+                    </>
+                  ) : (
+                    <div className="messages-empty-state">
+                      <MessageSquare size={28} />
+                      <strong>Select a member to message</strong>
+                      <p>Pick any club member or lead from the left list to start a direct chat.</p>
+                    </div>
+                  )}
+                </div>
               </div>
             </section>
           )}
@@ -3545,6 +3930,16 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                   <input id="prof-li" type="url" value={profileLinkedin} onChange={(e) => setProfileLinkedin(e.target.value)} placeholder="https://linkedin.com/in/..." />
                 </div>
               </div>
+              <div className="modal-field">
+                <label htmlFor="prof-aws-builder">AWS Builder Center URL (optional)</label>
+                <input
+                  id="prof-aws-builder"
+                  type="url"
+                  value={profileAwsBuilder}
+                  onChange={(e) => setProfileAwsBuilder(e.target.value)}
+                  placeholder="https://builder.aws.com/community/@..."
+                />
+              </div>
               <div className="modal-row-2">
                 <div className="modal-field">
                   <label htmlFor="prof-color">Avatar accent</label>
@@ -3664,18 +4059,27 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 {exploredMember.userId !== data.user.id && (
-                  <button
-                    type="button"
-                    className={exploredMember.isFollowing ? 'outline-button follow-active' : 'primary-button'}
-                    disabled={busyAction === `follow-${exploredMember.userId}`}
-                    onClick={() => handleToggleFollow(exploredMember)}
-                  >
-                    {exploredMember.isFollowing
-                      ? <><UserCheck size={14} /> Following</>
-                      : exploredMember.followsYou
-                        ? <><UserPlus size={14} /> Follow back</>
-                        : <><UserPlus size={14} /> Follow builder</>}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      className={exploredMember.isFollowing ? 'outline-button follow-active' : 'primary-button'}
+                      disabled={busyAction === `follow-${exploredMember.userId}`}
+                      onClick={() => handleToggleFollow(exploredMember)}
+                    >
+                      {exploredMember.isFollowing
+                        ? <><UserCheck size={14} /> Following</>
+                        : exploredMember.followsYou
+                          ? <><UserPlus size={14} /> Follow back</>
+                          : <><UserPlus size={14} /> Follow builder</>}
+                    </button>
+                    <button
+                      type="button"
+                      className="outline-button"
+                      onClick={() => openChatWithMember(exploredMember.userId)}
+                    >
+                      <MessageSquare size={14} /> Message
+                    </button>
+                  </>
                 )}
                 {exploredMember.githubUrl ? (
                   <a className="outline-button" href={exploredMember.githubUrl} target="_blank" rel="noopener noreferrer">
@@ -3717,6 +4121,27 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                 ) : (
                   <span className="outline-button outline-button-muted" title="Member hasn't added their LinkedIn link yet">
                     LinkedIn · Not added
+                  </span>
+                )}
+                {exploredMember.awsBuilderUrl ? (
+                  <a className="outline-button" href={exploredMember.awsBuilderUrl} target="_blank" rel="noopener noreferrer">
+                    AWS Builder Center <ExternalLink size={12} />
+                  </a>
+                ) : exploredMember.userId === data.user.id ? (
+                  <button
+                    type="button"
+                    className="outline-button outline-button-muted"
+                    style={{ cursor: 'pointer' }}
+                    onClick={() => {
+                      setExploreMemberId(null)
+                      openProfileModal(false)
+                    }}
+                  >
+                    + Add AWS Builder Center
+                  </button>
+                ) : (
+                  <span className="outline-button outline-button-muted" title="Member hasn't added their AWS Builder Center link yet">
+                    AWS Builder Center · Not added
                   </span>
                 )}
               </div>

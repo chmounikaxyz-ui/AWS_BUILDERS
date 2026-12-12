@@ -13,6 +13,7 @@ const profileSchema = z.object({
   bio: z.string().trim().max(260),
   githubUrl: z.string().trim().max(200),
   linkedinUrl: z.string().trim().max(240).optional().default(''),
+  awsBuilderUrl: z.string().trim().max(240).optional().default(''),
   avatarColor: z.enum(['avatar-orange', 'avatar-blue', 'avatar-green', 'avatar-violet', 'avatar-slate']),
   avatarId: z.enum(avatarIds).optional().default('cloud-architect'),
   avatarUrl: z.string().trim().max(300).optional().default(''),
@@ -47,13 +48,15 @@ export async function PATCH(request: Request) {
   if (avatarCheck.error) return NextResponse.json({ error: avatarCheck.error }, { status: 400 })
   const linkedinCheck = normalizeOptionalUrl(parsed.data.linkedinUrl, 'LinkedIn URL')
   if (linkedinCheck.error) return NextResponse.json({ error: linkedinCheck.error }, { status: 400 })
+  const awsBuilderCheck = normalizeOptionalUrl(parsed.data.awsBuilderUrl, 'AWS Builder Center URL')
+  if (awsBuilderCheck.error) return NextResponse.json({ error: awsBuilderCheck.error }, { status: 400 })
   const githubCheck = normalizeOptionalUrl(parsed.data.githubUrl, 'GitHub URL')
   if (githubCheck.error) return NextResponse.json({ error: githubCheck.error }, { status: 400 })
 
   const db = await getDb()
   await db.run(
     `UPDATE users
-     SET name = ?, department = ?, batch = ?, bio = ?, github_url = ?, linkedin_url = ?, avatar_color = ?, avatar_id = ?, avatar_url = ?
+     SET name = ?, department = ?, batch = ?, bio = ?, github_url = ?, linkedin_url = ?, aws_builder_url = ?, avatar_color = ?, avatar_id = ?, avatar_url = ?
      WHERE id = ?`,
     parsed.data.name,
     parsed.data.department,
@@ -61,6 +64,7 @@ export async function PATCH(request: Request) {
     parsed.data.bio,
     githubCheck.value,
     linkedinCheck.value,
+    awsBuilderCheck.value,
     parsed.data.avatarColor,
     parsed.data.avatarId,
     avatarCheck.value,

@@ -141,7 +141,7 @@ export async function ensureClubUser(input: {
   const db = await getDb()
   const normalizedEmail = input.email.trim().toLowerCase()
   const existing = await db.get<Record<string, unknown>>(
-    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE lower(email) = ?',
+    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, aws_builder_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE lower(email) = ?',
     normalizedEmail,
   )
 
@@ -161,8 +161,8 @@ export async function ensureClubUser(input: {
   const now = new Date().toISOString()
 
   await db.run(
-    `INSERT INTO users (id, email, name, password_hash, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', ?, 'cloud-architect', '', 0, '[]', ?)`,
+    `INSERT INTO users (id, email, name, password_hash, role, club_title, department, batch, bio, github_url, linkedin_url, aws_builder_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', '', '', '', ?, 'cloud-architect', '', 0, '[]', ?)`,
     userId,
     normalizedEmail,
     name,
@@ -176,7 +176,7 @@ export async function ensureClubUser(input: {
   )
 
   const created = await db.get<Record<string, unknown>>(
-    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
+    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, aws_builder_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
     userId,
   )
   return mapUserRow(created!)
@@ -203,6 +203,7 @@ export function mapUserRow(row: Record<string, unknown>): ClubUserProfile {
     bio: String(row.bio ?? ''),
     githubUrl: String(row.github_url ?? ''),
     linkedinUrl: String(row.linkedin_url ?? ''),
+    awsBuilderUrl: String(row.aws_builder_url ?? ''),
     avatarColor: String(row.avatar_color ?? 'avatar-orange'),
     avatarId: normalizeAvatarId(row.avatar_id),
     avatarUrl: String(row.avatar_url ?? ''),
@@ -296,7 +297,7 @@ export async function getCurrentClubUser(): Promise<ClubUserProfile | null> {
   if (!data?.user) return null
   const db = await getDb()
   const row = await db.get<Record<string, unknown>>(
-    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
+    'SELECT id, email, name, role, club_title, department, batch, bio, github_url, linkedin_url, aws_builder_url, avatar_color, avatar_id, avatar_url, streak_weeks, active_days, created_at FROM users WHERE id = ?',
     data.user.id,
   )
   return row ? mapUserRow(row) : null
