@@ -2852,7 +2852,7 @@ export default function ClubPlatform({ initialData }: { initialData: PortalDataP
                               avatarId={activeChatPartner.avatarId}
                               avatarUrl={activeChatPartner.avatarUrl}
                             />
-                            <span>
+                            <span className="messages-partner-meta">
                               <strong>{activeChatPartner.name}</strong>
                               <small>{activeChatPartner.clubTitle} · {activeChatPartner.dept}</small>
                             </span>

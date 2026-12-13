@@ -156,8 +156,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .leader-list { margin-top: 12px; }
 .leader-row { min-height: 52px; display: flex; align-items: center; gap: 11px; border-top: 1px solid #f1f5f9; }
 .rank-number { width: 22px; color: #64748b; font-size: 12px; font-weight: 700; }
-.avatar { flex: 0 0 auto; display: inline-grid; place-items: center; border-radius: 50%; font-weight: 700; }
-.avatar-sm { width: 32px; height: 32px; font-size: 11px; }.avatar-md { width: 36px; height: 36px; font-size: 12px; }.avatar-lg { width: 52px; height: 52px; font-size: 16px; }.avatar-xl { width: 64px; height: 64px; font-size: 18px; }
+.avatar { flex: 0 0 auto; display: inline-grid; place-items: center; border-radius: 50%; font-weight: 700; aspect-ratio: 1 / 1; }
+.avatar-sm { width: 32px; min-width: 32px; height: 32px; font-size: 11px; }.avatar-md { width: 36px; min-width: 36px; height: 36px; font-size: 12px; }.avatar-lg { width: 52px; min-width: 52px; height: 52px; font-size: 16px; }.avatar-xl { width: 64px; min-width: 64px; height: 64px; font-size: 18px; }
 .avatar-blue { color: #1e40af; background: #dbeafe; }.avatar-orange { color: #9a3412; background: #ffedd5; }.avatar-slate { color: #334155; background: #e2e8f0; }.avatar-green { color: #065f46; background: #d1fae5; }.avatar-violet { color: #5b21b6; background: #ede9fe; }
 .leader-name { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 1px; }
 .leader-name strong { overflow: hidden; color: var(--navy); font-size: 13px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
@@ -740,8 +740,8 @@ button:focus-visible, a:focus-visible, select:focus-visible, input:focus-visible
 .messages-back-btn { display: none; flex-shrink: 0; width: 32px; height: 32px; border-radius: 8px; }
 .messages-partner-btn { flex: 1; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; padding: 2px 6px 2px 0; text-align: left; cursor: pointer; border-radius: 8px; min-width: 0; overflow: hidden; }
 .messages-partner-btn:hover { background: #f8fafc; }
-.messages-partner-btn > .avatar { flex-shrink: 0; }
-.messages-partner-btn > span:not(.avatar) { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.messages-partner-btn > .avatar { flex: 0 0 auto; }
+.messages-partner-meta { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .messages-partner-btn strong { font-size: 14px; color: var(--navy); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .messages-partner-btn small { font-size: 11.5px; color: #64748b; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .messages-main-head > .outline-button { flex-shrink: 0; }
